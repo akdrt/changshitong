@@ -3,13 +3,13 @@ const numeric = (s) => (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(String(s).trim()) && i
 const trimNum = (n, d = 3) => (Number.isFinite(n) ? String(+n.toFixed(d)) : '');
 const pct = (x, y) => (x / y - 1) * 100;
 function inspect(r) {
-  const { v, type: k } = r,
+  const { v, raw: rows } = recordView(r),
+    k = r.type,
     gb = v.nature === '交接试验',
     calc = {},
     items = [],
     byKey = {};
-  const rows = active(r),
-    on = (id) => rows.some((g) => g.id === id),
+  const on = (id) => rows.some((g) => g.id === id),
     n = (id) => numeric(v[id]),
     yes = (id) => filled(v[id]) && v[id].trim() !== '/';
   function emit(key, text, level = 'review') {
@@ -93,6 +93,7 @@ function inspect(r) {
       }),
     );
   if (on('dc')) {
+    const compareDC = useReference(v, gb ? 'factory' : 'previous');
     const src = gb ? 'GB 8.0.4' : { 干式: 'DL 表6', 油浸式: 'DL 表5', 'SF₆': 'DL 表7' }[v.cooltype];
     for (const p of parts(v))
       for (const tap of p.taps) {
@@ -113,6 +114,7 @@ function inspect(r) {
             continue;
           }
           vals.push(m);
+          if (!compareDC) continue;
           if (t !== null && t0 !== null && T && T + t > 0 && T + t0 > 0) {
             const adj = (m * (T + t0)) / (T + t);
             calc['=T' + base] = trimNum(adj, 6);
@@ -186,7 +188,7 @@ function inspect(r) {
       if (yes('u1' + c)) {
         if (n('minU' + c) > 0) check('u1', '直流参考电压 (kV)', n('minU' + c), null, '录入的标准 / 产品下限');
         else emit('minU' + c, c + '相 缺少 GB 11032 或产品下限');
-        if (app) compare('u1' + c, c + '相 U1mA ', m, a, 5, src);
+        if (app && (!gb || useReference(v, 'factory'))) compare('u1' + c, c + '相 U1mA ', m, a, 5, src);
       }
       if (!app && (yes('leak' + c) || yes('u1' + c)))
         emit('moatype', c + '相 核实避雷器结构及直流试验适用条件');

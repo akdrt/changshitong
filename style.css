@@ -924,3 +924,39 @@ hr {
   padding: 7px 13px;
   white-space: normal;
 }
+.comparison {
+  margin: 10px 0 14px;
+  padding: 6px 12px 10px;
+  border-radius: 14px;
+  background: #eaf2fe;
+}
+.comparison .filterBar { flex-wrap: wrap; gap: 0 10px; }
+.comparison strong { font-weight: 500; font-size: 14px; }
+.comparison label { min-height: 42px; color: var(--text); }
+.measure .capture { min-height: 38px; font-size: 13px; padding: 4px 8px; flex: none; }
+.capturePanel canvas {
+  display: block;
+  margin: 8px auto;
+  max-width: 100%;
+  max-height: 38vh;
+  touch-action: none;
+  cursor: crosshair;
+}
+.capturePanel .actions { flex-wrap: wrap; gap: 4px; }
+.capturePanel .actions button { padding: 8px 12px; }
+.capturePanel .fields label.selected { color: var(--blue); font-weight: 600; }
+.capturePanel .fields label.selected input { border-color: var(--blue); }
+.capturePanel button:disabled { opacity: .55; }
+.batchPanel { width: min(920px, 96%); padding: 16px; }
+.batchPanel .actions button { padding: 8px; }
+#paper { overflow: auto; max-height: 27vh; margin-bottom: 8px; }
+#paper img { width: 100%; display: block; }
+.readGrid { overflow: auto; max-height: 36vh; scroll-padding: 52px 0 4px 105px; }
+.readGrid table { min-width: 100%; border-spacing: 0; font-size: 13px; }
+.readGrid th { background: var(--bg); padding: 5px; font-weight: 500; }
+.readGrid thead th { position: sticky; top: 0; z-index: 2; }
+.readGrid tr th:first-child { position: sticky; left: 0; min-width: 80px; max-width: 110px; overflow-wrap: anywhere; }
+.readGrid thead tr th:first-child { z-index: 3; }
+.readGrid input { min-width: 78px; padding: 6px; border-radius: 6px; }
+.readGrid .startCell { background: var(--tint); }
+#batchMsg { color: var(--blue); margin-top: 8px; }

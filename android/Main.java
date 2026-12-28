@@ -4,6 +4,7 @@ import android.content.*;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import org.json.JSONObject;
 import android.util.Base64;
 import android.view.View;
 import android.webkit.*;
@@ -15,12 +16,14 @@ public class Main extends Activity {
  private ValueCallback<Uri[]> picker;
  private final Bridge bridge=new Bridge();
  private static final int DOCUMENT=11, CAMERA=12, OUTPUT=13;
+ private LocalVoice voice;
  private static final int GRANT=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
  private void message(final String s){runOnUiThread(()->Toast.makeText(Main.this,s,Toast.LENGTH_LONG).show());}
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
   getWindow().setStatusBarColor(0xfff5f8fc);
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+  voice=new LocalVoice(this,this::sendVoice);
   browser=new WebView(this);setContentView(browser);
   WebSettings opts=browser.getSettings();
   opts.setJavaScriptEnabled(true);opts.setDomStorageEnabled(true);
@@ -65,8 +68,19 @@ public class Main extends Activity {
    picker=null;
   }
  }
- @Override public void onDestroy(){browser.destroy();Photo.path(this).delete();super.onDestroy();}
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+  super.onRequestPermissionsResult(request,permissions,grants);
+  voice.permission(request,grants);
+ }
+ @Override public void onPause(){voice.cancel();super.onPause();}
+ @Override public void onDestroy(){voice.close();browser.destroy();Photo.path(this).delete();super.onDestroy();}
+ private void sendVoice(String id,String text,String error){
+  browser.evaluateJavascript("voiceResult("+JSONObject.quote(id)+","+JSONObject.quote(text)+","+JSONObject.quote(error)+")",null);
+ }
  public final class Bridge{
+  @JavascriptInterface public void dictate(final String id){
+   runOnUiThread(()->voice.start(id));
+  }
   private File temp;
   private FileOutputStream stream;
   private String filename,mime;

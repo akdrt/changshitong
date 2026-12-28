@@ -1,6 +1,14 @@
-# 场试通 2.1
+# 场试通 2.2
 
 安卓及单文件 HTML 共用一套离线前端。包名为 `cn.changshitong.fieldbook`，最低系统 Android 8，建议使用更新的 Android System WebView。APK 无联网权限，通过系统相机和文件选择器读写用户选择的文件。浏览器版需使用新版 Chrome 或 Edge，手机文件预览器通常不执行脚本。
+
+## 2.2 版现场录入
+
+在“试验项目”页按记录勾选出厂值和上次值。旧记录默认显示。取消勾选保留本机数据与 JSON 备份，隐藏对应的测点、参考温度和依赖结果，不再核查这些对比值。实测限值和三相差仍独立核查。长兴固定底版保留表头，隐藏读数的位置按空栏处理。初值、厂家限值、出厂日期和上次试验日期单独保留。若标准要求使用基准值，应另行补齐和审核。
+
+- 仪器数据可点“批量录入”，选起始格后粘贴 Excel 矩形区域。核对单位、相别和位置后再确认。空白格沿用原值。
+- 手写纸表可在批量录入时对照照片。单个测点可点“拍照 / 语音”，拖动框选一行进行离线 OCR，检查原文后分配读数。主要适用清晰的印刷数字，手写准确率未验证。
+- Android 版使用内置中文模型，首次录音需授权麦克风，一次说一条，最多 12 秒。录音仅在内存中处理，后台自动取消。建议说“测量结果是二十五点四，结束”，点“再读核对”复读。请逐项检查负号、小数点和单位，即使复读一致也需对照仪器。识别率有限，详见[合成语音测试](tests/speech/README.md)。HTML 版语音依赖浏览器服务，可能联网。
 
 ## 查找及组合模板
 
@@ -8,7 +16,7 @@
 
 2.1 版从 27 类扩展至 48 类设备与专项，新增 110 个按标识去重的分项表和 41 个可调整的项目组合。新专项需填写适用的试验依据。境外样表用于参考测点和表头，未采用其中的限值。公开文件、同源样例和参考范围见 [参考资料](REFERENCES.md)。下载包内的 Excel 可按设备、分项和来源编号筛选。Examples.json 包含九份模拟记录，仅供测试。
 
-从 2.0 升级前，先在“资料”页导出 JSON 备份。APK 使用相同包名和签名，可尝试直接覆盖安装。浏览器版若因文件路径变化未显示原记录，可在新版中导入备份。
+从 2.0 或 2.1 升级前，先在“资料”页导出 JSON 备份。APK 使用相同包名和签名，可尝试直接覆盖安装。浏览器版若因文件路径变化未显示原记录，可在新版中导入备份。
 
 ## 现场使用
 
@@ -27,16 +35,16 @@
 
 ## 从下载的源码包重建
 
-源码 ZIP 中含已准备好的本地依赖、标准和脱敏表格，不需要原始场站数据。使用 Python 3.10+ 在源码根目录执行以下命令。
+源码 ZIP 中含 HTML 构建所需的本地依赖、标准和脱敏表格，不需要原始场站数据。使用 Python 3.10+ 在源码根目录执行以下命令。
 
 ```sh
 python tools/build.py --reuse
 REUSE_ASSETS=1 bash android/build.sh
 ```
 
-HTML 输出文件为 `dist/FieldTest-2.1.html`。APK 需要 Java、Android 34、Build Tools 34.0.0 和 ECJ 3.37。设置 BUILD_TOOLS 指向含 aapt、core-lambda-stubs.jar 等的工具目录，ANDROID_JAR 和 ECJ 分别指向 android.jar 和编译器 jar。默认路径适配本次开发环境。
+HTML 输出文件为 `dist/FieldTest-2.2.html`。APK 需要 Java、Android 34、Build Tools 34.0.0 和 ECJ 3.37。设置 BUILD_TOOLS 指向含 aapt、core-lambda-stubs.jar 等的工具目录，ANDROID_JAR 和 ECJ 分别指向 android.jar 和编译器 jar。默认路径适配本次开发环境。首次打包 APK 需联网获取语音模型、sherpa-onnx、Kotlin 和 D8，版本和摘要见 tools/voice.py。可设置 VOICE_CACHE 指向可写缓存，后续可复用。APK 依赖许可见 android/VOICE-NOTICE.txt。
 
-默认产物 `dist/unsigned.apk` 不能直接安装。打包前可设置 SIGN_KEY 和 PASS_FILE 指向安全保管的签名密钥及其口令文件，生成并校验 `dist/FieldTest-2.1.apk`。私钥和口令不在源码包内。覆盖升级要使用同一签名，换签前务必先备份记录。
+默认产物 `dist/unsigned.apk` 不能直接安装。打包前可设置 SIGN_KEY 和 PASS_FILE 指向安全保管的签名密钥及其口令文件，生成并校验 `dist/FieldTest-2.2.apk`。私钥和口令不在源码包内。覆盖升级要使用同一签名，换签前务必先备份记录。
 
 ## 从仓库构建与测试
 
@@ -47,7 +55,9 @@ npm ci --ignore-scripts
 python tools/build.py
 node tests/rules.js
 node tests/extensions.js
+node tests/optional.js
+node tests/speech/results.js
 python -m http.server 8188 --bind 127.0.0.1 --directory dist
 ```
 
-另开终端运行 `python tests/browser.py` 和 `python tests/templates_browser.py`，需要 PyMuPDF、Playwright 和 /usr/bin/chromium。浏览器测试使用模拟数据，需要两份标准原件用于对照。可选的 tools/templates.py 依赖 python-docx 和 PyMuPDF，用于从工作区附件重新提取表格，通常无需运行。第三方许可见 NOTICE.txt。
+另开终端运行 `python tests/browser.py` 、`python tests/templates_browser.py` 和 `python tests/entry.py`，需要 PyMuPDF、Playwright 和 /usr/bin/chromium。浏览器测试使用模拟数据，需要两份标准原件用于对照。可选的 tools/templates.py 依赖 python-docx 和 PyMuPDF，用于从工作区附件重新提取表格，通常无需运行。第三方许可见 NOTICE.txt。

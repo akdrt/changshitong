@@ -214,7 +214,10 @@ function defaultTerminal(r, i) {
 function plate(r) {
   const keys = (commonPlate[r.type] || codes).split(' ');
   if (r.type === 'tr' && r.v.connection === '其他') keys.push('customGroup', 'windings');
-  return [...keys, 'megger', 'plateNote'];
+  return [...keys, 'megger', 'plateNote'].filter(
+    (key) => (key !== 'tempF' || useReference(r.v, 'factory')) &&
+      (key !== 'tempP' || useReference(r.v, 'previous')),
+  );
 }
 function phasesPlate(r) {
   if (!['ct', 'pt', 'moa'].includes(r.type)) return [];
@@ -395,7 +398,9 @@ function groups(r) {
       '绕组直流电阻测量',
       ['绕组 / 分接 / 相别', '出厂 (mΩ)', '上次 (mΩ)', '实测 (mΩ)', '折算 (mΩ)', '偏差 (%)', '相间差 (%)'],
       rows,
-      '先选接线组别。按三相平均值计算相间差，预试对比上次，交接对比出厂值。折算需填写材质和两次绕组温度。',
+      useReference(v, v.nature === '交接试验' ? 'factory' : 'previous')
+        ? '按三相平均值计算相间差。' + (v.nature === '交接试验' ? '交接对比出厂值。' : '预试对比上次值。') + '折算需填写材质和两次绕组温度。'
+        : '本次只计算相间差，未作同温折算与偏差比较。',
     );
     const coils = sides.map(
       (p) =>
@@ -679,8 +684,84 @@ function groups(r) {
   r.extra.forEach((x, i) => grid('extra' + i, x.title, '测点|实测值|单位|下限|上限|依据 / 备注', x.points));
   return out;
 }
+// Row and column indices include the label column. Never infer a reference
+// from user-entered text such as a terminal name or custom measurement point.
+const referenceLabels = { factory: '出厂值', previous: '上次值' };
+const useReference = (v, kind) => v['omit_' + kind] !== '1';
+function referenceFields(r, id) {
+  const gb = r.v.nature === '交接试验';
+  switch (id) {
+    case 'dc':
+      return {
+        factory: { cols: gb ? [1, 4, 5] : [1] },
+        previous: { cols: gb ? [2] : [2, 4, 5] },
+      };
+    case 'w':
+      return r.type === 'ct' ? { factory: { cols: [1] } } : {};
+    case 'hv':
+      return gb ? { factory: { rows: [1, 3] } } : {};
+    case 'res':
+      if (['ct', 'pt'].includes(r.type)) return {};
+      return { factory: { rows: [1] } };
+    case 'loop':
+      return { factory: { rows: [1] } };
+    case 'loss':
+      return { factory: { rows: [2, 3] } };
+    case 'withstand':
+      return { factory: { cols: [3] } };
+    case 'z':
+      return { factory: { cols: [1] } };
+    case 'coil':
+    case 'acbR':
+      return { factory: { cols: [2] } };
+    case 'secondaryCompare':
+      return { factory: { cols: [1, 2, 3] } };
+    case 'absorb':
+      return { previous: { cols: [6] } };
+    case 'excitation':
+    case 'arcR':
+      return { previous: { cols: [3] } };
+    case 'oilLab':
+      return { previous: { cols: [2] } };
+    case 'emptyLoss':
+      return { previous: { rows: [1] }, factory: { rows: [2] } };
+    case 'oilGas':
+      return { previous: { rows: [1, 3] } };
+    case 'capacityRun':
+      return { previous: { rows: [1] } };
+    default:
+      return {};
+  }
+}
+function recordView(r) {
+  const raw = groups(r).filter((g) => r.on.includes(g.id));
+  const v = { ...r.v };
+  if (!useReference(v, 'factory')) delete v.tempF;
+  if (!useReference(v, 'previous')) delete v.tempP;
+  const visible = raw.map((g) => {
+    const hiddenRows = new Set(), hiddenCols = new Set();
+    for (const [kind, spec] of Object.entries(referenceFields(r, g.id))) {
+      if (useReference(v, kind)) continue;
+      for (const j of spec.cols || []) hiddenCols.add(j);
+      for (const i of spec.rows || []) hiddenRows.add(i);
+    }
+    if (!hiddenRows.size && !hiddenCols.size) return g;
+    const rows = [];
+    g.rows.forEach((row, i) => {
+      const cells = row.filter((key, j) => {
+        if (!j || (!hiddenRows.has(i) && !hiddenCols.has(j))) return true;
+        delete v[key];
+        return false;
+      });
+      if (!hiddenRows.has(i)) rows.push(cells);
+    });
+    return { ...g, heads: g.heads.filter((_, j) => !hiddenCols.has(j)), rows };
+  });
+  // Formulas depend on original column positions. Mask the values, not the indices.
+  return { v, raw, visible };
+}
 function active(r) {
-  return groups(r).filter((g) => r.on.includes(g.id));
+  return recordView(r).visible;
 }
 function filled(v) {
   return v != null && String(v).trim() !== '';

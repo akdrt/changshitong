@@ -1,0 +1,11 @@
+Offline speech recognition for Android
+sherpa-onnx 1.12.26, k2-fsa, Apache License 2.0
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.26
+icefall-asr-zipformer-streaming-wenetspeech-20230615, Apache License 2.0
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+https://huggingface.co/pkufool/icefall-asr-zipformer-streaming-wenetspeech-20230615
+Kotlin standard library 2.1.21, JetBrains, Apache License 2.0
+https://github.com/JetBrains/kotlin
+ONNX Runtime, Microsoft, MIT License
+https://github.com/microsoft/onnxruntime
+The APK includes the above notices and licenses in assets/voice.

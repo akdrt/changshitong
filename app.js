@@ -96,7 +96,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.1 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.2 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -238,6 +238,8 @@ function duplicate(id) {
   a.on = [...r.on];
   for (const k of [
     ...plate(r),
+    'omit_factory',
+    'omit_previous',
     'unit',
     'nature',
     'layout',
@@ -340,6 +342,7 @@ function nameplate() {
     );
   s += panel(
     '铭牌参数',
+    (r.type === 'tr' ? comparisonOptions(['factory', 'previous']) : '') +
     fields(plate(r)) +
       (r.type === 'tr'
         ? '<p>分接位置用逗号分隔。无中性点引出的绕组按线间记录，带 n 的绕组按相对中性点记录。</p>'
@@ -400,20 +403,41 @@ function commitCustom() {
   modal.close();
   goto(2);
 }
+function referenceKinds(r) {
+  return Object.keys(referenceLabels).filter((key) =>
+    r.on.some((id) => referenceFields(r, id)[key]),
+  );
+}
+function comparisonOptions(kinds) {
+  if (!kinds.length) return '';
+  return `<div class="comparison"><div class="filterBar"><strong>对比数据</strong>${kinds.map((k) =>
+    `<label><input type="checkbox" id="use_${k}" ${useReference(cur.v, k) ? 'checked' : ''} onchange="toggleReference('${k}',this.checked)">${referenceLabels[k]}</label>`
+  ).join('')}</div><small>可留空。取消勾选后，已填值仍保存在本机和备份中，不参与核查和报告。</small></div>`;
+}
+function toggleReference(kind, enabled) {
+  const opened = all('#stage details').map((s) => s.open);
+  if (enabled) delete cur.v['omit_' + kind];
+  else cur.v['omit_' + kind] = '1';
+  invalidate();
+  save();
+  goto(step, true);
+  all('#stage details').forEach((s, i) => (s.open = opened[i]));
+}
 function tests() {
   let gs = active(cur);
   const rowInput = (key, title) =>
     `<label>${esc(title)}<input data-bind="v" data-key="${esc(key)}" maxlength="80" ${key.startsWith('=') ? 'readonly placeholder="自动"' : ''} value="${esc(cur.v[key])}"></label>`;
   return (
     `<div class="spread section"><h2>已选 ${gs.length} 项</h2>${btn('选择项目', 'chooseTests()', 'tint', 'plus')}</div><p>可从“选择项目”切换组合或增减项目。空白项目不导出。</p>` +
+    comparisonOptions(referenceKinds(cur)) +
     gs
       .map(
         (
           g,
           i,
         ) => `<details ${i === 0 ? 'open' : ''}><summary><span class="grow">${esc(g.title)}</span><small id="status${g.id}"></small></summary>
- ${g.hint ? `<p class="info">${esc(g.hint)}</p>` : ''}${!g.rows.length ? btn('请先补全铭牌', 'goto(1)') : ''}
- ${g.rows.map(([label, ...cols]) => `<div class="measure ${cols.length === 1 ? 'single' : cols.length === 2 || cols.length === 4 ? 'two' : ''}"><strong>${esc(label)}</strong>${cols.map((key, j) => rowInput(key, g.heads[j + 1])).join('')}</div>`).join('')}<div id="results${g.id}"></div></details>`,
+ ${g.hint ? `<p class="info">${esc(g.hint)}</p>` : ''}${!g.rows.length ? btn('请先补全铭牌', 'goto(1)') : btn('批量录入', `batchEntry(${i})`, 'tint')}
+ ${g.rows.map(([label, ...cols], jRow) => `<div class="measure ${cols.length === 1 ? 'single' : cols.length === 2 || cols.length === 4 ? 'two' : ''}"><strong class="spread"><span>${esc(label)}</span>${btn('拍照 / 语音', `captureRow(${i},${jRow})`, 'capture')}</strong>${cols.map((key, j) => rowInput(key, g.heads[j + 1])).join('')}</div>`).join('')}<div id="results${g.id}"></div></details>`,
       )
       .join('') +
     panel(
@@ -480,13 +504,14 @@ function reviewPage() {
   const a = inspect(cur),
     ok = a.items.filter((i) => i.level === 'ok'),
     rest = a.items.filter((i) => i.level !== 'ok');
+  const skipped = referenceKinds(cur).filter((k) => !useReference(cur.v, k)).map((k) => referenceLabels[k]);
   const missing = active(cur)
     .filter((g) => !g.rows.some((row) => hasRow(cur.v, row)))
     .map((g) => g.title);
   return (
     panel(
       '数据核查',
-      `<p>${a.warnings.length} 项异常　${rest.length - a.warnings.length} 项需复核　${ok.length} 项在范围内</p><div class="notice">仅核对部分数值条件。未列出的读数、厂家要求、试验条件和项目完整性需人工复核。范围内不代表设备合格。</div>${missing.length ? `<p>空白项目将略去：${esc(missing.join('、'))}</p>` : ''}${rulesHTML(rest)}${ok.length ? `<details><summary>查看范围内的核查项</summary>${rulesHTML(ok)}</details>` : ''}`,
+      `<p>${a.warnings.length} 项异常　${rest.length - a.warnings.length} 项需复核　${ok.length} 项在范围内</p><div class="notice">${skipped.length ? skipped.join('、') + '已关闭，相关比较未执行。' : ''}仅核对部分数值条件。未列出的读数、厂家要求、试验条件和项目完整性需人工复核。范围内不代表设备合格。</div>${missing.length ? `<p>空白项目将略去：${esc(missing.join('、'))}</p>` : ''}${rulesHTML(rest)}${ok.length ? `<details><summary>查看范围内的核查项</summary>${rulesHTML(ok)}</details>` : ''}`,
     ) +
     panel('结论与审核', fields(['verdict', 'review', 'reviewDate', 'note'])) +
     panel(
@@ -584,7 +609,7 @@ function library() {
    .join('')}
  <details><summary>自动核查的适用范围</summary><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
  ${panel('本机数据', `<p>已保存 ${db.records.length} 条记录。清除应用数据、卸载或移动 HTML 可能造成记录丢失。定期导出 JSON，妥善保管含现场信息的文件。</p>${btn('备份与恢复', 'backup()', 'tint', 'save')}`)}
- <details><summary>新版模板与适用条件</summary><p>2.1 版收录 48 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.1　离线运行 · Tesseract.js / PDF-lib</p>`;
+ <details><summary>新版模板与适用条件</summary><p>2.2 版收录 48 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.2　离线运行 · Tesseract.js / PDF-lib</p>`;
 }
 function backup() {
   pop(
@@ -802,7 +827,7 @@ function suggestions(text) {
   return data;
 }
 let scanSession = 0;
-async function recognize(file, progress) {
+async function recognize(file, progress, singleLine = false) {
   const pic = await createImageBitmap(file),
     scale = Math.min(1.8, 2100 / Math.max(pic.width, pic.height));
   const canvas = document.createElement('canvas');
@@ -832,7 +857,7 @@ async function recognize(file, progress) {
         if (m.status === 'recognizing text') progress(Math.round(m.progress * 100));
       },
     });
-    await worker.setParameters({ tessedit_pageseg_mode: '6' });
+    await worker.setParameters({ tessedit_pageseg_mode: singleLine ? '7' : '6' });
     return (await worker.recognize(canvas)).data.text;
   } finally {
     await worker?.terminate();

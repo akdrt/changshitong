@@ -82,7 +82,7 @@ function textBox(c, x, y, w, h, s, size = 10.5, align = 'center', bold = false, 
   );
 }
 async function fixedPages(r, push) {
-  const { v, type: k } = r;
+  const { v } = recordView(r), k = r.type;
   const fields = { ...v, ...toolsUsed(r)[0], std: std(v), climate: climate(v), maker2: v.maker };
   for (const key of ['date', 'due', 'reviewDate']) fields[key] = fields[key]?.replaceAll('-', '.');
   for (const [map, bg] of forms[k]) {
@@ -158,7 +158,7 @@ function series(r) {
       .filter((row) => hasRow(v, row) || row.slice(1).some((key) => key.startsWith('=') && filled(calc[key])))
       .map(([name, ...keys]) => [name, ...keys.map((key) => fieldValue(v, calc, key))]);
     if (!data.length) continue;
-    if (g.extended || ['w', 'dc', 'withstand', 'core'].includes(g.id)) {
+    if (g.extended || ['w', 'dc', 'withstand', 'core', 'absorb', 'coil', 'z'].includes(g.id)) {
       const cols = g.heads.map((_, i) => i).filter((i) => !i || data.some((a) => filled(a[i])));
       add(
         g.title,

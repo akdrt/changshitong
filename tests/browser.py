@@ -2,7 +2,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,hashlib,os
 out=Path('dist')
-url=os.environ.get('APP_URL','http://127.0.0.1:8188/FieldTest-2.1.html')
+url=os.environ.get('APP_URL','http://127.0.0.1:8188/FieldTest-2.2.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')
