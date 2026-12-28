@@ -111,8 +111,16 @@ async function fixedPages(r, push) {
     await push(c.canvas);
   }
 }
+function printedGroupTitle(g,cols) {
+  const titles=cols.slice(1).map(j=>g.heads[j]);
+  if(['w','withstand'].includes(g.id) && titles.every(t=>t.includes('MΩ')))
+    return g.id==='w'?'绕组绝缘电阻测量':'绕组连同套管的绝缘电阻';
+  if(g.id==='absorb' && titles.every(t=>t.includes('MΩ')))return '绕组绝缘电阻测量';
+  if(g.id==='core' && titles.length===1 && titles[0].includes('mA'))return '铁心、夹件接地电流';
+  return g.title;
+}
 function series(r) {
-  const { v, type: k } = r,
+  const { v } = recordView(r), k = r.type,
     { calc } = inspect(r),
     sections = [];
   const add = (name, heads, rows, widths) => {
@@ -134,7 +142,7 @@ function series(r) {
       ['二次绕组', k === 'ct' ? '变比' : '额定电压比 (kV)', '准确等级', '额定容量 (VA)'],
       terminals(r)
         .map((t, i) => [t, ...['ratio', 'class', 'va'].map((a) => v[a + (i + 1)])])
-        .filter((row) => row.slice(1).some(filled) || v.count),
+        .filter((row,i) => row.slice(1).some(filled) || filled(v['term'+(i+1)])),
     );
   }
   add(
@@ -158,7 +166,7 @@ function series(r) {
       .filter((row) => hasRow(v, row) || row.slice(1).some((key) => key.startsWith('=') && filled(calc[key])))
       .map(([name, ...keys]) => [name, ...keys.map((key) => fieldValue(v, calc, key))]);
     if (!data.length) continue;
-    if (g.extended || ['w', 'dc', 'withstand', 'core', 'absorb', 'coil', 'z'].includes(g.id)) {
+    if (g.extended || ['w', 'dc', 'withstand', 'core', 'absorb', 'coil', 'z'].includes(g.id) || g.heads.some((_,j)=>j && !data.some(a=>filled(a[j])))) {
       const cols = g.heads.map((_, i) => i).filter((i) => !i || data.some((a) => filled(a[i])));
       const logWidths = {
         meterLog: [35, 92, 54, 60, 54, 98, 75],
@@ -169,7 +177,7 @@ function series(r) {
         for (const a of data) a[1] = String(a[1] ?? '').replace(/^(\d{4}-\d{2}-\d{2}) /, '$1\n');
       }
       add(
-        g.title,
+        printedGroupTitle(g,cols),
         cols.map((i) => g.heads[i]),
         data.map((a) => cols.map((i) => a[i])),
         cols.map((i) =>
@@ -209,7 +217,7 @@ function series(r) {
   );
   return sections;
 }
-async function dynamicPages(r, push, custom) {
+async function dynamicPages(r, push, custom, headingTitle = '分项报告目录') {
   const { v } = r,
     sections = custom || series(r),
     x = 64,
@@ -221,7 +229,8 @@ async function dynamicPages(r, push, custom) {
     density = 1;
   const start = () => {
     page++;
-    c = canvasPage();
+    if (push) c=canvasPage();
+    else if (!c) c=document.createElement('canvas').getContext('2d');
     y = 57;
     textBox(
       c,
@@ -229,7 +238,7 @@ async function dynamicPages(r, push, custom) {
       y,
       w,
       31,
-      (custom ? '分项报告目录' : titleOf(r)) + (page > 1 ? '（续）' : ''),
+      (custom ? headingTitle : titleOf(r)) + (page > 1 ? '（续）' : ''),
       16,
       'center',
       true,
@@ -248,7 +257,7 @@ async function dynamicPages(r, push, custom) {
   };
   start();
   const next = async () => {
-    await push(c.canvas);
+    if(push)await push(c.canvas);
     start();
   };
   function row(data, weights, y, draw, head = false, section = false) {
@@ -264,7 +273,7 @@ async function dynamicPages(r, push, custom) {
       ),
     );
     if (h > 630) throw Error('单行过长，请缩短文字或拆为多行');
-    if (draw) {
+    if (draw && push) {
       let l = x;
       data.forEach((s, i) => {
         const ww = (w * widths[i]) / total;
@@ -330,12 +339,83 @@ async function dynamicPages(r, push, custom) {
       y += row(a, g.widths, y, true);
     }
   }
-  await push(c.canvas);
+  if(push)await push(c.canvas);
+  return page;
 }
-async function bookPages(rs, meta, push) {
-  const c = canvasPage(),
-    unit = rs[0].v.unit || '',
-    name = meta.title || unit + '电气设备试验报告';
+function projectSections(rs,meta,name) {
+  const unique=a=>[...new Set(a.filter(filled))];
+  const join=(a,otherwise='未填写')=>unique(a).join('、')||otherwise;
+  const dates=unique(rs.map(r=>r.v.date)).sort();
+  const weather=unique(rs.map(({v})=>[v.weather,climate(v)].filter(Boolean).join(' ')));
+  const bases=unique(rs.flatMap(r=>specialist[r.type]?[reportBasis(r)]:[std(r.v),r.v.basis?.trim()]));
+  const tools=new Map();
+  for(const t of rs.flatMap(toolsUsed)){
+    const row=['tool','spec','number','due'].map(k=>t[k]?.trim()||'');
+    tools.set(JSON.stringify(row),row);
+  }
+  const verdicts=new Map();
+  for(const r of rs){
+    const key=r.v.verdict||'待复核';
+    verdicts.set(key,(verdicts.get(key)||0)+1);
+  }
+  const counts=Array.from(verdicts,([key,n])=>key+' '+n+' 份').join('，');
+  const sections=[{name:'检测信息',widths:[1,3],rows:[
+    ['项目名称',name],['场站名称',join(rs.map(r=>r.v.unit))],
+    ['检测地址',meta.place||join(rs.map(r=>r.v.unit))],
+    ['检测日期',(dates.length>1?dates[0]+' 至 '+dates[dates.length-1]:dates[0]||'未填写')+
+      (dates.length && rs.some(r=>!r.v.date)?'（部分记录未填写日期）':'')],
+    ['环境条件',weather.length>1 || (weather.length && rs.some(({v})=>!v.weather && !climate(v)))?'各设备试验条件见分项记录':weather[0]||'未填写'],
+    ['试验性质',join(rs.map(r=>r.v.nature))],
+    ['试验人员',join(rs.map(r=>r.v.tester))],
+  ]}];
+  if(tools.size)sections.push({name:'主要检测仪器',heads:['名称','规格型号','编号','有效日期'],rows:[...tools.values()]});
+  sections.push({name:'检测依据及结果',widths:[1,3],rows:[
+    ...bases.map((v,i)=>[bases.length>1?'检测依据 '+(i+1):'检测依据',v]),
+    ['分项结论统计','共 '+rs.length+' 份，'+counts],
+    ['检测结果简述',meta.summary||'详见各分项报告'],
+  ]});
+  return sections;
+}
+function directorySections(rs,spans){
+  return [{name:'分项试验报告',heads:['序号','设备类型','安装部位 / 编号','试验日期','结论','页码'],
+    widths:[35,95,125,80,67,65],
+    rows:rs.map((r,i)=>[i+1,kinds[r.type],[r.v.location,r.v.code].filter(filled).join(' / '),r.v.date,r.v.verdict||'待复核',spans[i]])}];
+}
+// Plan physical pages before printing the directory. The fixed backgrounds remain unchanged.
+async function bookPlan(rs,meta){
+  const stations=[...new Set(rs.map(r=>r.v.unit).filter(filled))];
+  const unit=stations.length===1?stations[0]:'';
+  const name=meta.title||unit+'电气设备试验报告';
+  const overview=projectSections(rs,meta,name);
+  const front=2+await dynamicPages(rs[0],null,overview,'检测概况');
+  const parts=[];
+  for(const r of rs){
+    if(!fixedReason(r)){
+      try{
+        let count=0;
+        await fixedPages(r,async c=>{count++;c.width=1;});
+        parts.push({fixed:true,count});
+        continue;
+      }catch(e){if(r.v.layout==='长兴原版')throw e;}
+    }
+    parts.push({fixed:false,count:await dynamicPages(r,null)});
+  }
+  let directoryCount=1;
+  for(let i=0;i<10;i++){
+    let total=front+directoryCount;
+    const spans=parts.map(({count})=>{
+      const first=total+1; total+=count;
+      return count===1?String(first):first+'–'+total;
+    });
+    const directory=directorySections(rs,spans);
+    const pages=await dynamicPages(rs[0],null,directory);
+    if(pages===directoryCount)return {unit,name,overview,directory,parts,total,spans,front,directoryCount};
+    directoryCount=pages;
+  }
+  throw Error('目录页数未稳定，请拆分汇编。');
+}
+async function bookPages(rs, meta, push, plan) {
+  const c = canvasPage(), {unit,name}=plan;
   textBox(c, 70, 70, 455, 30, meta.number ? '文件编码  ' + meta.number : '', 11, 'left');
   textBox(c, 73, 195, 449, 120, name, 23, 'center', true);
   textBox(c, 70, 617, 455, 66, meta.org || unit, 15);
@@ -344,9 +424,10 @@ async function bookPages(rs, meta, push) {
   const a = canvasPage();
   textBox(a, 60, 75, 475, 38, '技术报告  Technical Report', 17, 'center', true);
   textBox(a, 65, 138, 465, 85, name, 15);
+  textBox(a,65,201,465,30,'报告共 '+plan.total+' 页（含封面、签审及目录）',10.5,'right');
   const table = [
     ['文件编码', meta.number, '项目号', meta.project],
-    ['关键词', meta.keys, '报告日期', meta.date],
+    ['关键词', meta.keys, '报告日期', meta.date || localDate()],
     ['编写', '校核', '审查', '批准'],
     [meta.author, meta.check, meta.review, meta.approve],
     ['签字', '签字', '签字', '签字'],
@@ -373,28 +454,28 @@ async function bookPages(rs, meta, push) {
     ),
   );
   await push(a.canvas);
-  await dynamicPages(rs[0], push, [
-    {
-      name: '项目概况',
-      heads: null,
-      widths: [1, 3],
-      rows: [
-        ['项目名称', name],
-        ['检测地址', meta.place || unit],
-        ['试验依据', [...new Set(rs.map((r) => std(r)))].join('、')],
-        ['检测概述', meta.summary || '详见各分项报告'],
-      ],
-    },
-    {
-      name: '分项试验报告',
-      heads: ['序号', '设备名称', '安装部位', '试验日期', '结论'],
-      widths: [0.55, 1.55, 2, 1.15, 1],
-      rows: rs.map((r, i) => [i + 1, kinds[r.type], r.v.location, r.v.date, r.v.verdict]),
-    },
-  ]);
+  await dynamicPages(rs[0], push, plan.overview, '检测概况');
+  await dynamicPages(rs[0], push, plan.directory);
 }
 async function renderReports(rs, meta, push) {
-  if (meta) await bookPages(rs, meta, push);
+  if(meta) {
+    const plan=await bookPlan(rs,meta);
+    let page=0;
+    const emit=async (canvas,fixed=false)=>{
+      page++;
+      if(!fixed && page>1)textBox(canvas.getContext('2d'),64,792,467,20,'第 '+page+' 页 / 共 '+plan.total+' 页',10,'center');
+      await push(canvas);
+    };
+    await bookPages(rs,meta,emit,plan);
+    for(const [i,r] of rs.entries()){
+      const from=page;
+      if(plan.parts[i].fixed)await fixedPages(r,c=>emit(c,true));
+      else await dynamicPages(r,emit);
+      if(page-from!==plan.parts[i].count)throw Error('分页发生变化，请重新生成。');
+    }
+    if(page!==plan.total)throw Error('页码不一致，请重新生成。');
+    return;
+  }
   for (const r of rs) {
     if (fixedReason(r)) await dynamicPages(r, push);
     else {

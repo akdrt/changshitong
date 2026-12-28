@@ -50,3 +50,7 @@
 |[BT4560 数据适配器](https://github.com/shiyunliu-battery/Battery-Data-Steward/blob/5bc3a91f7f0125c368c8ded7c740c274d55a49e0/src/battery_data_steward/adapters/hioki.py)|外部记录软件导出的频率、R、X、V、温度、量程六列|各频率独立一行，可留空温度，保留电抗正负号和 Ω 单位。|
 |[RC3563 采集脚本](https://github.com/CalSol/cell-characterization-dashboard/blob/a9ac7d4e5640e3605aa783aca86e495cac6b8249/rc3563reader.py#L121-L140)|无表头，内阻 mΩ 在前、电压 V 在后|需人工指定格式，无法自动确认列顺序和电池编号。|
 |[Papa Parse 测试案例](https://github.com/mholt/PapaParse/blob/c2a4dc1d00b894c362dc4687db11f28a6253df93/tests/test-cases.js)|转义双引号、字段内换行和多种分隔符|用于设计解析测试，应用使用自有解析代码。|
+
+## 2.5 版拍照识别
+
+[MNIST 数据镜像](https://github.com/fgnt/mnist) 用于独立手写数字分类训练和模拟单行拼接测试。训练与测试分区分开使用。测试脚本、模型来源、样例限制和各类型结果见 [拍照及报告回归测试](tests/PHOTO.md)。

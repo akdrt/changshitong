@@ -96,7 +96,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.4 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.5 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -216,7 +216,7 @@ function recordLine(r, select = false) {
   const id = r.id,
     { v } = r,
     n = inspect(r).warnings.length;
-  return `<div class="record">${select ? `<input aria-label="选择记录" type="checkbox" ${selected.has(id) ? 'checked' : ''} onchange="choose('${id}',this.checked)">` : glyph(r.type)}<button class="grow" onclick="${select ? 'this.previousElementSibling.click()' : `edit('${id}')`}">${esc(v.location || kinds[r.type])}<small>${esc([v.unit, v.location ? kinds[r.type] : '', v.date].filter(Boolean).join(' · '))}</small></button><small class="${n ? 'warn' : ''}">${n ? n + ' 项异常' : esc(v.verdict)}</small>${select ? '' : btn('更多', `menu('${id}')`, 'icon', 'more')}</div>`;
+  return `<div class="record">${select ? `<input aria-label="选择记录" type="checkbox" ${selected.has(id) ? 'checked' : ''} onchange="choose('${id}',this.checked)">` : glyph(r.type)}<button class="grow" onclick="${select ? 'this.previousElementSibling.click()' : `edit('${id}')`}">${esc(v.location || kinds[r.type])}<small>${select?'<span class="bookIndex" data-id="'+id+'"></span>':''}${esc([v.unit, v.location ? kinds[r.type] : '', v.date].filter(Boolean).join(' · '))}</small></button><small class="${n ? 'warn' : ''}">${n ? n + ' 项异常' : esc(v.verdict)}</small>${select ? '' : btn('更多', `menu('${id}')`, 'icon', 'more')}</div>`;
 }
 function menu(id) {
   pop(
@@ -479,7 +479,7 @@ function refresh() {
       const n = items.filter((i) => i.level === 'warn').length;
       $('#status' + g.id).innerHTML = n
         ? `<span class="warn">${n} 异常</span>`
-        : g.rows.filter((row) => hasRow(cur.v, row)).length + '/' + g.rows.length + ' 行';
+        : editableRows(g).filter((row) => hasRow(cur.v, row)).length + '/' + editableRows(g).length + ' 行';
       $('#results' + g.id).innerHTML =
         (g.id === 'timing'
           ? `<p>同期差　合闸 ${a.calc.clDiff ?? '—'} ms　分闸 ${a.calc.opDiff ?? '—'} ms</p>`
@@ -501,6 +501,28 @@ function refresh() {
     $('#mode').className = reason && cur.v.layout === '长兴原版' ? 'notice' : 'info';
   }
 }
+function goToPoint(index) {
+  const g=active(cur)[index], result=inspect(cur);
+  const keys=editableRows(g).flatMap(row=>row.slice(1).filter(k=>!k.startsWith('=')));
+  const key=keys.find(k=>result.byKey[k]?.level==='warn') ||
+    keys.find(k=>result.byKey[k]?.level==='review') || keys.find(k=>!filled(cur.v[k])) || keys[0];
+  goto(2);
+  const section=$('#status'+g.id).closest('details');
+  section.open=true;
+  const el=Array.from(section.querySelectorAll('input')).find(input=>input.dataset.key===key);
+  (el||section).scrollIntoView({block:'center'});
+  if(el)el.classList.add('locate');
+}
+function projectCheck(result) {
+  return active(cur).map((g,i)=>{
+    const rows=editableRows(g);
+    const used=rows.filter(r=>hasRow(cur.v,r)).length;
+    const ids=new Set(rows.flatMap(r=>r.slice(1)));
+    const warnings=result.warnings.filter(x=>ids.has(x.key)).length;
+    const label=used?used+'/'+rows.length+' 行有记录':'空白';
+    return `<button class="pointLink" onclick="goToPoint(${i})"><span>${esc(g.title)}</span><small class="${warnings?'warn':''}">${warnings?warnings+' 异常 · ':''}${label}</small>${icon('right')}</button>`;
+  }).join('');
+}
 function reviewPage() {
   const a = inspect(cur),
     ok = a.items.filter((i) => i.level === 'ok'),
@@ -514,6 +536,7 @@ function reviewPage() {
       '数据核查',
       `<p>${a.warnings.length} 项异常　${rest.length - a.warnings.length} 项需复核　${ok.length} 项在范围内</p><div class="notice">${skipped.length ? skipped.join('、') + '已关闭，相关比较未执行。' : ''}仅核对部分数值条件。未列出的读数、厂家要求、试验条件和项目完整性需人工复核。范围内不代表设备合格。</div>${missing.length ? `<p>空白项目将略去：${esc(missing.join('、'))}</p>` : ''}${rulesHTML(rest)}${ok.length ? `<details><summary>查看范围内的核查项</summary>${rulesHTML(ok)}</details>` : ''}`,
     ) +
+    panel('分项记录', '<p>点选项目回到异常或未填测点。行数只统计有记录的行，不代表项目已完成。</p>'+projectCheck(a)) +
     panel('结论与审核', fields(['verdict', 'review', 'reviewDate', 'note'])) +
     panel(
       '报告格式',
@@ -554,6 +577,24 @@ dom.addEventListener('input', (e) => {
   if (step >= 2) refresh();
 });
 
+function orderDialog() {
+  const ids=chosen();
+  pop('调整装订顺序','<p>仅调整本次汇编，首页顺序不变。</p><div id="orderList"></div><div class="spread modalfoot">'+btn('取消','modal.close()')+btn('完成','','primary')+'</div>');
+  function render(){
+    $('#orderList').innerHTML=ids.map((id,i)=>{
+      const r=rid(id);
+      return `<div class="spread orderItem"><span class="grow">${i+1}. ${esc(r.v.location||kinds[r.type])}<small>${esc(kinds[r.type]+' · '+(r.v.code||r.v.date||''))}</small></span><button aria-label="上移" ${i?'':'disabled'}>↑</button><button aria-label="下移" ${i+1<ids.length?'':'disabled'}>↓</button></div>`;
+    }).join('');
+    all('#orderList button').forEach((b,j)=>b.onclick=()=>{
+      const i=Math.floor(j/2),to=i+(j%2?1:-1);
+      [ids[i],ids[to]]=[ids[to],ids[i]];
+      render();
+      all('#orderList .orderItem')[to].scrollIntoView({block:'nearest'});
+    });
+  }
+  render();
+  $('#modal .primary').onclick=()=>{selected=new Set(ids);modal.close();count();};
+}
 function reports() {
   const m = db.meta;
   const fields = [
@@ -575,14 +616,24 @@ function reports() {
   ];
   $('#content').innerHTML =
     `<div class="bar intro"><h1>报告汇编</h1>${btn('新建记录', 'picker()', 'primary', 'plus')}</div>
- <p>选择同一项目的记录，生成金华式封面、签审页、分项目录及试验报告。分项按下方顺序装订。</p>
+ <p>勾选同一项目的记录，按勾选顺序汇编。可在下方调整装订顺序。</p>
  <details open><summary>报告信息</summary><div class="fields">${fields.map(([k, label]) => input(k, m, label, 'meta', ['title', 'summary'].includes(k))).join('')}</div></details>
  <div class="spread section"><h2>分项报告</h2>${btn('全选 / 清空', 'selectAll()')}</div><div class="stack">${db.records.map((r) => recordLine(r, true)).join('') || '<div class="empty">请先填写试验记录</div>'}</div>
- <div class="actions mt">${btn('预览汇编', 'preview(chosen(),db.meta)', 'tint')}${btn('导出 PDF', 'exportPDF(chosen(),db.meta)', 'primary', 'save')}${btn('原始记录 CSV', 'exportRaw(chosen())', 'tint')}<small id="count"></small></div>`;
+ <div id="bookStatus"></div><div class="actions mt">${btn('调整装订顺序','orderDialog()','tint')}${btn('预览汇编', 'preview(chosen(),db.meta)', 'tint')}${btn('导出 PDF', 'exportPDF(chosen(),db.meta)', 'primary', 'save')}${btn('原始记录 CSV', 'exportRaw(chosen())', 'tint')}<small id="count"></small></div>`;
   count();
 }
 function count() {
-  $('#count').textContent = '已选 ' + chosen().length + ' 项';
+  const ids=chosen(), rs=ids.map(rid);
+  $('#count').textContent = '已选 ' + ids.length + ' 项';
+  const warnings=[];
+  if(new Set(rs.map(r=>r.v.unit?.trim()).filter(Boolean)).size>1)warnings.push('包含不同场站，请核对汇编范围');
+  if(new Set(rs.map(r=>r.v.nature)).size>1)warnings.push('同时包含预试和交接');
+  const incomplete=rs.filter(r=>!r.v.unit?.trim() || !r.v.location?.trim() || !r.v.date || !r.v.tester?.trim());
+  if(incomplete.length)warnings.push(incomplete.length+' 份缺少场站、安装部位、日期或试验人员');
+  const n=rs.filter(r=>inspect(r).warnings.length).length;
+  if(n)warnings.push(n+' 份有异常');
+  $('#bookStatus').innerHTML=ids.length?'<div class="'+(warnings.length?'notice':'info')+'">封面 → 签审 → 检测概况 → 目录 → '+ids.length+' 份分项报告'+(warnings.length?'<br>'+warnings.join('，'):'')+'</div>':'';
+  all('.bookIndex').forEach(el=>{const i=ids.indexOf(el.dataset.id);el.textContent=i>=0?'第 '+(i+1)+' 份 · ':'';});
 }
 function choose(id, on) {
   if (on) selected.add(id);
@@ -590,7 +641,7 @@ function choose(id, on) {
   count();
 }
 function chosen() {
-  return db.records.map((r) => r.id).filter((id) => selected.has(id));
+  return [...selected].filter(id=>rid(id));
 }
 function selectAll() {
   selected = new Set(selected.size === db.records.length ? [] : db.records.map((r) => r.id));
@@ -610,7 +661,7 @@ function library() {
    .join('')}
  <details><summary>自动核查的适用范围</summary><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
  ${panel('本机数据', `<p>已保存 ${db.records.length} 条记录。清除应用数据、卸载或移动 HTML 可能造成记录丢失。定期导出 JSON，妥善保管含现场信息的文件。</p>${btn('备份与恢复', 'backup()', 'tint', 'save')}`)}
- <details><summary>新版模板与适用条件</summary><p>2.4 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.4　离线运行 · Tesseract.js / PDF-lib</p>`;
+ <details><summary>新版模板与适用条件</summary><p>2.5 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.5　离线运行 · Tesseract.js / PDF-lib</p>`;
 }
 function backup() {
   pop(
@@ -829,6 +880,10 @@ function suggestions(text) {
 }
 let scanSession = 0;
 async function recognize(file, progress, singleLine = false) {
+  if(singleLine){
+    const bitmap=await createImageBitmap(file);
+    try {return readNumericLine(bitmap);} finally {bitmap.close();}
+  }
   const pic = await createImageBitmap(file),
     scale = Math.min(1.8, 2100 / Math.max(pic.width, pic.height));
   const canvas = document.createElement('canvas');
@@ -858,7 +913,7 @@ async function recognize(file, progress, singleLine = false) {
         if (m.status === 'recognizing text') progress(Math.round(m.progress * 100));
       },
     });
-    await worker.setParameters({ tessedit_pageseg_mode: singleLine ? '7' : '6' });
+    await worker.setParameters({ tessedit_pageseg_mode: '6' });
     return (await worker.recognize(canvas)).data.text;
   } finally {
     await worker?.terminate();

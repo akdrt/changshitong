@@ -1040,3 +1040,27 @@ hr {
   .filePanel .readGrid td::before { content: attr(data-label); display: block; font-size: 12px; color: var(--soft); }
   .filePanel .readGrid td:empty::after { content: '—'; color: var(--soft); }
 }
+.photoPrefs { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:10px; margin:10px 0; }
+.photoPrefs select { font-size:14px; padding:9px 4px; }
+#sourceText { font-variant-numeric:tabular-nums; font-size:19px; min-height:54px; }
+#pendingReadings label:not(.chooser) { display:grid; align-items:center; grid-template-columns:1fr 34%; padding:5px 0; border-bottom:1px solid var(--line); }
+#pendingReadings input:not([type=checkbox]) { grid-column:2; grid-row:1 / span 2; margin:0; text-align:right; font-weight:600; }
+#pendingReadings small { grid-column:1; }
+#undoRead[hidden] { display:none; }
+#undoRead { min-width:54px; padding:6px; }
+#proofPhoto { position:sticky; top:46px; background:white; padding:6px 0; z-index:2; border-bottom:1px solid var(--line); }
+#proofPhoto canvas { width:100%; max-height:14vh; object-fit:contain; margin:0; touch-action:auto; cursor:auto; }
+.pointLink { white-space:normal; width:100%; text-align:left; border-radius:0; justify-content:space-between; border-bottom:1px solid var(--line); padding:12px 0; }
+.pointLink span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.pointLink small { max-width:42%; }
+.pointLink svg { flex:none; }
+.locate { outline:2px solid var(--blue); }
+.orderItem { padding:8px 0; border-bottom:1px solid var(--line); }
+.orderItem small { display:block; }
+.orderItem button { font-size:20px; min-width:42px; }
+.orderItem button:disabled { opacity:.3; }
+.bookIndex { color:var(--blue); font-weight:500; }
+
+#reframe { min-height:30px; padding:3px 0; font-size:13px; }
+.capturePanel .modalfoot { z-index:3; }
+.capturePanel #pendingReadings .chooser { padding:8px 0; }

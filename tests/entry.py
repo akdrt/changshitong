@@ -2,7 +2,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,os
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.4.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.5.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')
@@ -46,6 +46,8 @@ with sync_playwright() as p:
  assert ev("readingTokens($('#sourceText').value).join(' ')")=='41 42 43 44 45 46'
  click('按顺序分配')
  assert ev("!cur.v.x_oilBreak_0_0")
+ assert page.locator('.capturePanel .primary').is_disabled()
+ page.locator('#photoChecked').check()
  page.screenshot(path=out/'entry.png')
  click('确认填入')
  assert ev("inspect(cur).calc['=x_oilBreak_0_6']")=='43.5'

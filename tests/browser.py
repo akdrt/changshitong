@@ -2,7 +2,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,hashlib,os
 out=Path('dist')
-url=os.environ.get('APP_URL','http://127.0.0.1:8188/FieldTest-2.4.html')
+url=os.environ.get('APP_URL','http://127.0.0.1:8188/FieldTest-2.5.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')
@@ -51,7 +51,7 @@ with sync_playwright() as p:
  with page.expect_download(timeout=45000) as download:
   ev("exportPDF(db.records.map(r=>r.id),db.meta)")
  download.value.save_as(out/'Sample.pdf')
- d=fitz.open(out/'Sample.pdf');assert len(d)==7
+ d=fitz.open(out/'Sample.pdf');assert len(d)==8
  assert ev("series(db.records[2]).some(g=>g.rows.some(a=>a.includes('19.05')))")
  with page.expect_download() as raw:ev('exportRaw(db.records.map(r=>r.id))')
  csv=raw.value.path().read_text(encoding='utf-8-sig')
@@ -94,7 +94,7 @@ with sync_playwright() as p:
   }
   return 'Full catalog pages '+n
  }"""))
- for width in [360,412,1366]:
+ for width in [320,360,412,1366]:
   page.set_viewport_size({'width':width,'height':844})
   for s in ["page()","page('library')","page('reports')","edit(db.records[1].id)","goto(1)","goto(2)","goto(3)"]:
    ev(s)

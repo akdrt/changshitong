@@ -46,68 +46,120 @@ function readingTokens(text) {
   }
   return values;
 }
+function defaultColumn(group,row,v) {
+  const cols=group.heads.map((_,i)=>i).filter(i=>i && !row[i].startsWith('='));
+  if(group.id==='w')return cols.find(i=>group.heads[i].startsWith('A相前'))||cols[0];
+  if(group.id==='withstand')return cols.find(i=>group.heads[i].startsWith('试前'))||cols[0];
+  return cols.find(i=>/^实测/.test(group.heads[i])) || cols.find(i=>!filled(v[row[i]])) || cols[0];
+}
 function captureRow(groupIndex, rowIndex) {
-  const target = cur, group = active(target)[groupIndex];
-  const [name, ...keys] = group.rows[rowIndex];
-  const fields = keys.map((key, i) => ({ key, title: group.heads[i + 1] })).filter((f) => !f.key.startsWith('='));
+  const target=cur, group=active(target)[groupIndex], row=group.rows[rowIndex];
+  const cols=group.heads.map((_,i)=>i).filter(i=>i && !row[i].startsWith('='));
+  if(!cols.length)return;
+  const first=defaultColumn(group,row,target.v);
+  const start=cols.map(i=>`<option value="${i}">${esc(group.heads[i])}</option>`).join('');
   pop('核对测点读数', `
-    <strong>${esc(group.title)} · ${esc(name)}</strong>
+    <strong>${esc(group.title)} · ${esc(row[0])}</strong>
     <div class="actions mt">${btn('拍照', '', 'tint', 'camera')}${btn('相册', '', 'tint')}</div>
-    <p>拍一行数字，可拖动框选。手写识别容易出错，请逐项核对符号、小数点和单位。</p>
+    <p>只框一行数字，避开单位、反光和表格线。手写或模糊时请对照照片输入。</p>
     <div id="photoArea" hidden><canvas></canvas><div class="actions">${btn('识别选区', '', 'tint')}${btn('恢复整图', '')}</div></div>
     <p id="readStatus" role="status"></p>
-    <label>识别原文 · 可修正，多个值用空格分开<textarea rows="2" id="sourceText"></textarea></label>
-    <div class="actions">${btn('按顺序分配', '', 'tint')}${btn('原文填到选中格', '')}</div>
-    <p>点选下方起始格。按顺序分配会跳过自动计算项，确认前不会修改记录。</p>
-    <div class="fields">${fields.map(({key,title}) =>
-      `<label>${esc(title)}<input maxlength="80" value="${esc(target.v[key])}"></label>`).join('')}</div>
+    <label>候选读数 · 可改正，多个值用空格分开<textarea rows="1" id="sourceText" maxlength="500"></textarea></label>
+    <div class="photoPrefs"><label>开始填写栏<select id="photoCol">${start}</select></label>
+    <label>填写方向<select id="photoDir"><option value="row">同一行向右</option><option value="col">同一列向下</option></select></label></div>
+    <div class="actions">${btn('按顺序分配', '', 'tint')}</div>
+    <div id="proofPhoto" hidden><canvas></canvas><button type="button" id="reframe">重新框选</button></div><div id="pendingReadings"></div>
     <div class="spread modalfoot">${btn('取消', 'modal.close()')}${btn('确认填入', '', 'primary')}</div>`, 'capturePanel');
-  const status = $('#readStatus'), source = $('#sourceText'), area = $('#photoArea');
-  const inputs = all('#modal .fields input');
-  const [camera, album, scan, reset, distribute, paste, apply] = all('#modal .actions button, #modal .primary');
-  const alive = () => modal.open && status.isConnected && cur === target;
-  let selected = 0, photoSession = 0;
-  const say = (text) => { status.textContent = text; };
-  function select(i) {
-    selected = i;
-    inputs.forEach((el, j) => el.parentNode.classList.toggle('selected', i === j));
+  const status=$('#readStatus'),source=$('#sourceText'),area=$('#photoArea');
+  const pick=$('#photoCol'), direction=$('#photoDir'), preview=$('#pendingReadings');
+  const [camera,album,scan,reset,distribute,apply]=all('#modal .actions button, #modal .primary');
+  const alive=()=>modal.open && status.isConnected && cur===target;
+  const say=text=>{status.textContent=text;};
+  let photoSession=0, changes=[], revision=0, crop=null;
+  pick.value=String(first);
+  if(['dc','acbR','withstand'].includes(group.id))direction.value='col';
+  if(group.id==='w'){
+    direction.add(new Option('同一时段按相别','phase'));
+    direction.value='phase';
   }
-  inputs.forEach((el, i) => { el.onfocus = () => select(i); });
-  select(0);
-  function assign(values) {
-    if (!values.length || values.length > inputs.length - selected || values.some((x) => x.length > 80))
-      return say('请核对原文和剩余格数。按顺序分配仅接受空格分隔的数字，不含单位。');
-    values.forEach((x, i) => { inputs[selected + i].value = x; });
-    say('已暂填 ' + values.length + ' 格，请核对后确认。');
-    select(Math.min(inputs.length - 1, selected + values.length));
+  function clearPlan() {
+    revision++;
+    changes=[];
+    if(!$('#proofPhoto').hidden)area.hidden=false;
+    $('#proofPhoto').hidden=true;
+    preview.replaceChildren();
+    apply.disabled=true;
   }
-  distribute.onclick = () => assign(readingTokens(source.value));
-  paste.onclick = () => assign(source.value.trim() ? [source.value.trim()] : []);
-  apply.onclick = () => {
-    if (!alive()) return;
-    const changes = fields.map(({key}, i) => [key, inputs[i].value.trim()])
-      .filter(([key, x]) => x && x !== target.v[key]);
-    if (!changes.length) return say('没有新增或修改的读数。空格不会清除已有数据。');
-    if (changes.some(([key]) => filled(target.v[key])) && !confirm('将覆盖此测点已有的读数，确认已核对原始记录？')) return;
-    for (const [key, x] of changes) target.v[key] = x;
-    invalidate();
-    save();
-    modal.close();
-    for (const el of all('#stage .measure input')) {
-      if (keys.includes(el.dataset.key)) el.value = target.v[el.dataset.key] || '';
+  clearPlan();
+  $('#reframe').onclick=()=>{
+    clearPlan(); source.value='';
+    area.scrollIntoView({block:'center'});
+    say('请重新框选一行数字。');
+  };
+  source.oninput=pick.onchange=direction.onchange=()=>{clearPlan();say('请重新分配后核对。');};
+  if(group.id==='w')pick.onchange=()=>{
+    clearPlan();
+    if(direction.value!=='col')direction.value=/^[ABC]相/.test(group.heads[Number(pick.value)])?'phase':'row';
+    say('请核对试前、试后和相别。');
+  };
+  distribute.onclick=()=>{
+    clearPlan();
+    const text=source.value.trim();
+    if(!/^[<>+-]?\d+(?:\.\d+)?(?:[ \t]+[<>+-]?\d+(?:\.\d+)?)*$/.test(text))
+      return say('请核对小数点和符号，只填写一行数字。例 36.0 36.1 36.2');
+    const values=text.split(/[ \t]+/), j=Number(pick.value);
+    const phase=direction.value==='phase';
+    if(phase && !/^[ABC]相/.test(group.heads[j]))return say('请先选择试前或试后的起始相。');
+    const fields=direction.value==='col' ?
+      group.rows.slice(rowIndex).filter(r=>!r[j].startsWith('=')).map(r=>[r,j]) :
+      cols.filter(c=>c>=j && (!phase || group.heads[j].slice(1)===group.heads[c].slice(1))).map(c=>[row,c]);
+    if(values.length>fields.length || values.some(v=>v.length>80))return say('读数过多，请核对起始栏、方向和小数点。');
+    changes=values.map((v,i)=>{
+      const [r,c]=fields[i];
+      return {key:r[c],label:r[0]+' · '+group.heads[c],v};
+    });
+    if(crop){
+      const proof=$('#proofPhoto canvas');
+      const scale=Math.min(1,1000/crop.width);
+      proof.width=Math.max(1,Math.round(crop.width*scale)); proof.height=Math.max(1,Math.round(crop.height*scale));
+      proof.getContext('2d').drawImage(crop,0,0,proof.width,proof.height);
+      area.hidden=true; $('#proofPhoto').hidden=false;
     }
+    preview.innerHTML=changes.map(({key,label,v})=>`<label>${esc(label)}${filled(target.v[key])?'<small>原值 '+esc(target.v[key])+'</small>':''}<input value="${esc(v)}" maxlength="80"></label>`).join('')+
+      '<label class="chooser"><input id="photoChecked" type="checkbox">已对照照片核对测点、正负号、小数点和单位</label>';
+    const checked=$('#photoChecked');
+    checked.onchange=()=>{apply.disabled=!checked.checked;};
+    preview.oninput=e=>{if(e.target!==checked){checked.checked=false;apply.disabled=true;}};
+    say('待核对 '+changes.length+' 格。请逐项检查下方对应关系。');
+    modal.scrollTop=modal.scrollHeight;
+  };
+  apply.onclick=()=>{
+    if(!alive()||!$('#photoChecked')?.checked)return;
+    const inputs=all('#pendingReadings input:not([type=checkbox])');
+    const pairs=changes.map(({key},i)=>[key,inputs[i].value.trim()]);
+    if(pairs.some(([,v])=>!/^[-+<>]?\d+(?:\.\d+)?$/.test(v)))return say('请检查下方数字，不能留空或包含单位。');
+    const edits=pairs.filter(([key,v])=>v!==target.v[key]);
+    if(!edits.length)return say('读数未发生变化。');
+    if(edits.some(([key])=>filled(target.v[key])) && !confirm('将覆盖已有读数，确认已核对原始记录？'))return;
+    const patch=Object.fromEntries(edits);
+    Object.assign(target.v,patch);
+    invalidate();save();modal.close();
+    for(const el of all('#stage .measure input'))if(Object.hasOwn(patch,el.dataset.key))el.value=patch[el.dataset.key];
     refresh();
+    if(!storageError)toast('已填入 '+edits.length+' 格');
   };
   function receive(text) {
     if (!alive()) return;
+    clearPlan();
     source.value = text.trim();
-    say(source.value ? '请先核对原文，再选择分配方式。' : '没有识别到文字。可重新框选或对照照片手填。');
+    say(source.value ? '请对照原图检查读数，再选择填写栏和方向。' : '读数不清，未填入。请避开反光和表格线，或对照照片输入。');
   }
   camera.onclick = () => choose(true);
   album.onclick = () => choose(false);
   function choose(takePhoto) {
     pickFile('image/*', async (file) => {
       const session = ++photoSession;
+      clearPlan(); crop=null; source.value=""; area.hidden=true;
       const valid = () => alive() && session === photoSession;
       try {
         if (!valid()) return;
@@ -133,14 +185,14 @@ function captureRow(groupIndex, rowIndex) {
             .map(([v, size, max]) => Math.round(max * Math.min(1, Math.max(0, v / size))));
         };
         reset.onclick = () => {
-          start = rect = null;
+          clearPlan(); crop=original; source.value=''; start = rect = null;
           ctx.drawImage(original, 0, 0);
           say('拖动框选一行，或直接识别整张单行照片。');
         };
         reset.onclick();
         canvas.onpointerdown = (e) => {
           if (!e.isPrimary) return;
-          canvas.setPointerCapture(e.pointerId);
+          clearPlan(); crop=original; source.value=''; rect=null; ctx.drawImage(original,0,0); canvas.setPointerCapture(e.pointerId);
           start = point(e);
         };
         canvas.onpointermove = (e) => {
@@ -152,7 +204,14 @@ function captureRow(groupIndex, rowIndex) {
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           if (rect[2] && rect[3]) ctx.drawImage(original, ...rect, ...rect);
         };
-        canvas.onpointerup = canvas.onpointercancel = () => { start = null; };
+        canvas.onpointerup = canvas.onpointercancel = () => {
+          start=null;
+          if(rect && rect[2] && rect[3]){
+            crop=document.createElement('canvas');
+            crop.width=rect[2];crop.height=rect[3];
+            crop.getContext('2d').drawImage(original,...rect,0,0,crop.width,crop.height);
+          }
+        };
         scan.onclick = async () => {
           const [x,y,w,h] = rect || [0,0,canvas.width,canvas.height];
           if (w < 10 || h < 8) return say('选区太小，请重新框选。');
@@ -160,12 +219,12 @@ function captureRow(groupIndex, rowIndex) {
           clip.width = w;
           clip.height = h;
           clip.getContext('2d').drawImage(original, x,y,w,h,0,0,w,h);
-          say('正在离线识别…');
+          clearPlan(); crop=clip; const job=revision; source.value=''; say('正在离线识别…');
           scan.disabled = true;
           try {
             const file = await new Promise((resolve) => clip.toBlob(resolve));
             const result = await recognize(file, (p) => valid() && say('正在识别 ' + p + '%'), true);
-            if (valid()) receive(result);
+            if (valid() && job===revision) receive(result);
           } catch {
             if (valid()) say('识别失败，请重新框选或对照照片手填。');
           } finally { scan.disabled = false; }
@@ -297,9 +356,14 @@ function keypad(groupIndex, startRow) {
   if (startRow < 0) return;
   const columns = group.heads.map((_, j) => j)
     .filter(j => j > 0 && !group.rows[startRow][j].startsWith('='));
-  const preferred = group.id === 'dc' ? columns.find(j => group.heads[j].startsWith('实测')) : null;
-  let row = startRow, col = preferred || columns.find(j => !filled(target.v[group.rows[row][j]])) || columns[0];
-  let typed = '', first = null, previous = '';
+  const preferred = ['dc','acbR','withstand'].includes(group.id);
+  // CT/PT screens interleave before/after. For the keypad, visit each three-phase set together.
+  if(group.id==='w'){
+    const priority=j=>group.heads[j].includes('相前')?1:group.heads[j].includes('相后')?2:0;
+    columns.sort((a,b)=>priority(a)-priority(b));
+  }
+  let row = startRow, col = defaultColumn(group,group.rows[row],target.v);
+  let typed = '', first = null, previous = '', undo = null;
   const keys = ['7','8','9','⌫','4','5','6','清空','1','2','3','±','.','0','>','<'];
   pop('读数快填', `
     <div class="padMeta"><span>${esc(group.title)}</span><span id="padCount"></span></div>
@@ -314,19 +378,20 @@ function keypad(groupIndex, startRow) {
     <div class="readout"><small id="padHint"></small><output id="padValue"></output></div>
     <div role="status" id="padStatus"></div>
     <div class="keyGrid">${keys.map((s,i) => btn(s,'', i%4===3 || i>=14 ? 'symbol' : '')).join('')}</div>
-    <div class="padActions">${btn('跳过','')}${btn('保存并下一格','','primary')}</div>`, 'padPanel');
+    <div class="padActions"><button id="undoRead" hidden>撤销</button>${btn('跳过','')}${btn('保存并下一格','','primary')}</div>`, 'padPanel');
   const pick = $('#padCol'), down = $('#downColumn'), repeat = $('#repeatRead');
-  const [skip, submit] = all('.padActions button');
+  const [skip, submit] = all('.padActions button:not(#undoRead)');
   for (const button of [skip, submit]) button.removeAttribute('aria-label');
   const key = () => group.rows[row][col];
   const next = () => {
     const j = columns.indexOf(col);
     if (!down.checked && j+1 < columns.length) return [row,columns[j+1]];
-    if (row+1 < group.rows.length) return [row+1,down.checked ? col : columns[0]];
+    if (row+1 < group.rows.length) return [row+1,down.checked ? col : group.id==='w' ? defaultColumn(group,group.rows[row+1],target.v) : columns[0]];
     return null;
   };
   function show(message = '') {
     const old = target.v[key()];
+    $('#undoRead').hidden = !undo || !!typed || first!==null;
     pick.value = String(col);
     pick.disabled = repeat.disabled = Boolean(typed) || first !== null;
     $('#padRow').textContent = group.rows[row][0];
@@ -363,6 +428,15 @@ function keypad(groupIndex, startRow) {
     } else if (typed.length<24) typed+=s;
     show();
   }
+  $('#undoRead').onclick=()=>{
+    if(!undo || typed || first!==null || target!==cur)return;
+    const {k,old,r,c}=undo;
+    if(old===undefined)delete target.v[k];else target.v[k]=old;
+    row=r;col=c;undo=null;
+    invalidate();save();
+    for(const el of all('#stage .measure input'))if(el.dataset.key===k)el.value=old??'';
+    refresh(); previous='已撤销上一笔，请核对后重填。';show();
+  };
   pick.onchange = () => { col=Number(pick.value); show(); };
   repeat.onchange = down.onchange = () => show();
   all('.keyGrid button').forEach((el,i) => { el.onclick = () => press(keys[i]); });
@@ -381,6 +455,7 @@ function keypad(groupIndex, startRow) {
     const k=key(), old=target.v[k];
     if (filled(old) && old!==typed && !confirm('将原值 '+old+' 改为 '+typed+'？')) return;
     if (old!==typed) {
+      undo={k,old,r:row,c:col};
       target.v[k]=typed;
       invalidate();
       save();
