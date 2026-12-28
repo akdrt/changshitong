@@ -2,7 +2,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,os
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.5.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.6.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')
@@ -33,7 +33,7 @@ with sync_playwright() as p:
  assert ev("inspect(cur).warnings.length")==3
  assert ev("active(cur)[0].heads.length")==6
  ev("page();create('oilTest','oilBreak');goto(2)")
- click('拍照')
+ click('拍照');click('手抄记录')
  doc=fitz.open()
  pg=doc.new_page(width=480,height=86)
  pg.insert_text((24,56),'41   42   43   44   45   46',fontname='helv',fontsize=38)

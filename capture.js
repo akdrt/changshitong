@@ -59,14 +59,16 @@ function captureRow(groupIndex, rowIndex) {
   const first=defaultColumn(group,row,target.v);
   const start=cols.map(i=>`<option value="${i}">${esc(group.heads[i])}</option>`).join('');
   pop('核对测点读数', `
+    <div class="captureMode"><button id="singlePhoto">仪器单值</button><button id="sheetPhoto">手抄记录</button></div>
     <strong>${esc(group.title)} · ${esc(row[0])}</strong>
     <div class="actions mt">${btn('拍照', '', 'tint', 'camera')}${btn('相册', '', 'tint')}</div>
-    <p>只框一行数字，避开单位、反光和表格线。手写或模糊时请对照照片输入。</p>
+    <p id="modeHelp"></p>
     <div id="photoArea" hidden><canvas></canvas><div class="actions">${btn('识别选区', '', 'tint')}${btn('恢复整图', '')}</div></div>
     <p id="readStatus" role="status"></p>
-    <label>候选读数 · 可改正，多个值用空格分开<textarea rows="1" id="sourceText" maxlength="500"></textarea></label>
-    <div class="photoPrefs"><label>开始填写栏<select id="photoCol">${start}</select></label>
-    <label>填写方向<select id="photoDir"><option value="row">同一行向右</option><option value="col">同一列向下</option></select></label></div>
+    <label><span id="candidateLabel"></span><textarea rows="1" id="sourceText" maxlength="500"></textarea></label>
+    <div class="photoPrefs"><label>填写栏<select id="photoCol">${start}</select></label>
+    <label id="directionLabel">填写方向<select id="photoDir"><option value="row">同一行向右</option><option value="col">同一列向下</option></select></label></div>
+    <div id="paperCount"><label>原表格数（含空格）<input type="number" min="1" max="60" id="photoCount" inputmode="numeric"></label><button id="byHand">对照原图逐格填</button></div>
     <div class="actions">${btn('按顺序分配', '', 'tint')}</div>
     <div id="proofPhoto" hidden><canvas></canvas><button type="button" id="reframe">重新框选</button></div><div id="pendingReadings"></div>
     <div class="spread modalfoot">${btn('取消', 'modal.close()')}${btn('确认填入', '', 'primary')}</div>`, 'capturePanel');
@@ -75,7 +77,9 @@ function captureRow(groupIndex, rowIndex) {
   const [camera,album,scan,reset,distribute,apply]=all('#modal .actions button, #modal .primary');
   const alive=()=>modal.open && status.isConnected && cur===target;
   const say=text=>{status.textContent=text;};
-  let photoSession=0, changes=[], revision=0, crop=null;
+  let photoSession=0, changes=[], revision=0, crop=null, paper=false;
+  const count=$('#photoCount');
+  const single=$('#singlePhoto'),sheet=$('#sheetPhoto');
   pick.value=String(first);
   if(['dc','acbR','withstand'].includes(group.id))direction.value='col';
   if(group.id==='w'){
@@ -90,33 +94,67 @@ function captureRow(groupIndex, rowIndex) {
     preview.replaceChildren();
     apply.disabled=true;
   }
-  clearPlan();
+  function targets(){
+    const j=Number(pick.value);
+    if(!paper)return [[row,j]];
+    const phase=direction.value==='phase';
+    if(phase && !/^[ABC]相/.test(group.heads[j]))return [];
+    return direction.value==='col' ?
+      group.rows.slice(rowIndex).filter(r=>!r[j].startsWith('=')).map(r=>[r,j]) :
+      cols.filter(c=>c>=j && (!phase || group.heads[j].slice(1)===group.heads[c].slice(1))).map(c=>[row,c]);
+  }
+  function resetCount(){
+    const n=targets().length;
+    count.max=Math.min(60,n);
+    count.value=Math.min(n,direction.value==='col'?3:60);
+  }
+  function mode(next){
+    clearPlan();
+    paper=next;
+    single.setAttribute('aria-pressed',String(!paper));
+    sheet.setAttribute('aria-pressed',String(paper));
+    $('#paperCount').hidden=$('#directionLabel').hidden=!paper;
+    $('.photoPrefs').classList.toggle('one',!paper);
+    $('#modeHelp').textContent=paper?
+      '框选同一行，先核对格数。建议对照原图逐格填，空格保留原值。':
+      '一张照片只填当前测点的一个值。请框选主读数，避开量程、单位和副屏，核实小数点。';
+    $('#candidateLabel').textContent=paper?'候选读数 · 用空格分开，缺测位置用 / 占位':'主读数 · 可手动改正';
+    distribute.textContent=paper?'按顺序分配':'核对单值';
+    distribute.setAttribute('aria-label',distribute.textContent);
+    resetCount();
+    source.value='';say('');
+  }
+  single.onclick=()=>{if(paper)mode(false);};
+  sheet.onclick=()=>{if(!paper)mode(true);};
+  mode(false);
   $('#reframe').onclick=()=>{
     clearPlan(); source.value='';
     area.scrollIntoView({block:'center'});
-    say('请重新框选一行数字。');
+    say('请重新框选读数。');
   };
-  source.oninput=pick.onchange=direction.onchange=()=>{clearPlan();say('请重新分配后核对。');};
-  if(group.id==='w')pick.onchange=()=>{
+  source.oninput=count.oninput=()=>{clearPlan();say('请重新核对。');};
+  pick.onchange=direction.onchange=e=>{
     clearPlan();
-    if(direction.value!=='col')direction.value=/^[ABC]相/.test(group.heads[Number(pick.value)])?'phase':'row';
-    say('请核对试前、试后和相别。');
+    if(group.id==='w' && e.target===pick && direction.value!=='col')
+      direction.value=/^[ABC]相/.test(group.heads[Number(pick.value)])?'phase':'row';
+    resetCount();
+    say('请重新核对测点和单位。');
   };
-  distribute.onclick=()=>{
+  distribute.onclick=()=>stage(false);
+  $('#byHand').onclick=()=>stage(true);
+  function stage(manual){
     clearPlan();
-    const text=source.value.trim();
-    if(!/^[<>+-]?\d+(?:\.\d+)?(?:[ \t]+[<>+-]?\d+(?:\.\d+)?)*$/.test(text))
-      return say('请核对小数点和符号，只填写一行数字。例 36.0 36.1 36.2');
-    const values=text.split(/[ \t]+/), j=Number(pick.value);
-    const phase=direction.value==='phase';
-    if(phase && !/^[ABC]相/.test(group.heads[j]))return say('请先选择试前或试后的起始相。');
-    const fields=direction.value==='col' ?
-      group.rows.slice(rowIndex).filter(r=>!r[j].startsWith('=')).map(r=>[r,j]) :
-      cols.filter(c=>c>=j && (!phase || group.heads[j].slice(1)===group.heads[c].slice(1))).map(c=>[row,c]);
-    if(values.length>fields.length || values.some(v=>v.length>80))return say('读数过多，请核对起始栏、方向和小数点。');
+    const fields=targets(), size=paper?Number(count.value):1;
+    if(!fields.length)return say('请先选择试前或试后的起始相。');
+    if(!Number.isInteger(size)||size<1||size>Math.min(60,fields.length))
+      return say('当前方向可填 1 至 '+Math.min(60,fields.length)+' 格，请核对原表。');
+    const values=manual?Array(size).fill(''):source.value.trim().split(/[ \t]+/);
+    if(values.length!==size)return say(paper?'识别到 '+values.length+' 个值，原表 '+size+' 格。请核对空格，或逐格填。':'仪器单值只接受一个数，请重新框选主读数。');
+    if(!manual && values.some(v=>v.length>80 || !(paper && v==='/') && !/^[<>+-]?\d+(?:\.\d+)?$/.test(v)))
+      return say('请核对符号和小数点，读数中不要包含单位。');
     changes=values.map((v,i)=>{
       const [r,c]=fields[i];
-      return {key:r[c],label:r[0]+' · '+group.heads[c],v};
+      return {key:r[c],label:r[0]+' · '+group.heads[c],v:v==='/'?'':v};
     });
     if(crop){
       const proof=$('#proofPhoto canvas');
@@ -125,18 +163,18 @@ function captureRow(groupIndex, rowIndex) {
       proof.getContext('2d').drawImage(crop,0,0,proof.width,proof.height);
       area.hidden=true; $('#proofPhoto').hidden=false;
     }
-    preview.innerHTML=changes.map(({key,label,v})=>`<label>${esc(label)}${filled(target.v[key])?'<small>原值 '+esc(target.v[key])+'</small>':''}<input value="${esc(v)}" maxlength="80"></label>`).join('')+
+    preview.innerHTML=changes.map(({key,label,v})=>`<label>${esc(label)}${filled(target.v[key])?'<small>原值 '+esc(target.v[key])+'</small>':''}<input value="${esc(v)}" maxlength="80" placeholder="${paper?'跳过':'必填'}" aria-label="${esc(label)}"></label>`).join('')+
       '<label class="chooser"><input id="photoChecked" type="checkbox">已对照照片核对测点、正负号、小数点和单位</label>';
     const checked=$('#photoChecked');
     checked.onchange=()=>{apply.disabled=!checked.checked;};
     preview.oninput=e=>{if(e.target!==checked){checked.checked=false;apply.disabled=true;}};
     say('待核对 '+changes.length+' 格。请逐项检查下方对应关系。');
-    modal.scrollTop=modal.scrollHeight;
+    if(manual)preview.scrollIntoView({block:'center'});else modal.scrollTop=modal.scrollHeight;
   };
   apply.onclick=()=>{
     if(!alive()||!$('#photoChecked')?.checked)return;
     const inputs=all('#pendingReadings input:not([type=checkbox])');
-    const pairs=changes.map(({key},i)=>[key,inputs[i].value.trim()]);
+    const pairs=changes.map(({key},i)=>[key,inputs[i].value.trim()]).filter(([,v])=>!paper || v);
     if(pairs.some(([,v])=>!/^[-+<>]?\d+(?:\.\d+)?$/.test(v)))return say('请检查下方数字，不能留空或包含单位。');
     const edits=pairs.filter(([key,v])=>v!==target.v[key]);
     if(!edits.length)return say('读数未发生变化。');
@@ -151,8 +189,12 @@ function captureRow(groupIndex, rowIndex) {
   function receive(text) {
     if (!alive()) return;
     clearPlan();
+    if(!paper && /\s/.test(text.trim())){
+      source.value='';
+      return say('检测到多个读数。请缩小到一个读数，或对照仪器手填。');
+    }
     source.value = text.trim();
-    say(source.value ? '请对照原图检查读数，再选择填写栏和方向。' : '读数不清，未填入。请避开反光和表格线，或对照照片输入。');
+    say(source.value ? '请核对读数和填写栏，特别检查小数点。' : '读数不清，未填入。请避开反光和表格线，或对照照片输入。');
   }
   camera.onclick = () => choose(true);
   album.onclick = () => choose(false);
@@ -187,7 +229,7 @@ function captureRow(groupIndex, rowIndex) {
         reset.onclick = () => {
           clearPlan(); crop=original; source.value=''; start = rect = null;
           ctx.drawImage(original, 0, 0);
-          say('拖动框选一行，或直接识别整张单行照片。');
+          say(paper?'框选一行数字，或直接对照照片填。':'请只框选一个读数。');
         };
         reset.onclick();
         canvas.onpointerdown = (e) => {

@@ -96,7 +96,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.5 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.6 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -661,7 +661,7 @@ function library() {
    .join('')}
  <details><summary>自动核查的适用范围</summary><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
  ${panel('本机数据', `<p>已保存 ${db.records.length} 条记录。清除应用数据、卸载或移动 HTML 可能造成记录丢失。定期导出 JSON，妥善保管含现场信息的文件。</p>${btn('备份与恢复', 'backup()', 'tint', 'save')}`)}
- <details><summary>新版模板与适用条件</summary><p>2.5 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.5　离线运行 · Tesseract.js / PDF-lib</p>`;
+ <details><summary>新版模板与适用条件</summary><p>2.6 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.5　离线运行 · Tesseract.js / PDF-lib</p>`;
 }
 function backup() {
   pop(

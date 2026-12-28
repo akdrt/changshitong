@@ -104,10 +104,42 @@ function digitMask(pic) {
   }
   return {mask:result,w:W,h:H};
 }
+// An italic digit can share x coordinates with a detached decimal point.
+// Separate compact marks at the baseline before projecting the digit columns.
+function separateDots(mask,w,h) {
+  let top=h,base=-1;
+  const seen=new Uint8Array(mask.length);
+  for(let i=0;i<mask.length;i++)if(mask[i]){
+    const y=Math.floor(i/w);top=Math.min(y,top);base=Math.max(y,base);
+  }
+  const height=base-top+1;
+  const dots=[], stack=new Int32Array(mask.length);
+  const offsets=[-w-1,-w,-w+1,-1,1,w-1,w,w+1];
+  for(let i=Math.max(0,base-Math.ceil(height*.24))*w;i<mask.length;i++){
+    if(!mask[i]||seen[i])continue;
+    stack[0]=i; seen[i]=1;
+    let n=1,x0=w,x1=0,y0=h,y1=0;
+    for(let j=0;j<n;j++){
+      const p=stack[j],x=p%w,y=Math.floor(p/w);
+      x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+      for(const d of offsets)if(mask[p+d] && !seen[p+d]){
+        stack[n++]=p+d; seen[p+d]=1;
+      }
+    }
+    const width=x1-x0+1, size=y1-y0+1;
+    if(n>=6 && n>=width*size*.42 && y1>=base-height*.17 &&
+       width<=height*.25 && size<=height*.25 && width>=size*.47 && size>=width*.47){
+      for(let j=0;j<n;j++)mask[stack[j]]=0;
+      dots.push({x:x0,y:y0,width,height:size,point:true});
+    }
+  }
+  return dots;
+}
 function readNumericLine(pic) {
   const image=digitMask(pic);
   if(!image)return '';
   const {w,h,mask}=image, boxes=[];
+  const dots=separateDots(mask,w,h);
   let left=-1,top=h,bottom=-1,n=0;
   for(let x=0;x<=w;x++){
     let found=false;
@@ -122,6 +154,12 @@ function readNumericLine(pic) {
   }
   if(!boxes.length||boxes.length>64)return '';
   const height=Math.max(...boxes.map(b=>b.height)), base=Math.max(...boxes.map(b=>b.y+b.height));
+  for(const dot of dots){
+    const middle=dot.x+dot.width/2;
+    if(boxes.some(b=>middle>b.x+b.width*.2 && middle<b.x+b.width*.8))return '';
+  }
+  boxes.push(...dots);
+  boxes.sort((a,b)=>(a.x+a.width/2)-(b.x+b.width/2));
   const gaps=boxes.slice(1).map((b,i)=>b.x-boxes[i].x-boxes[i].width).sort((a,b)=>a-b);
   const spacing=(gaps.length>=3 && gaps[gaps.length>>1]>height*.32)?1.02:.64;
   let line='',last=null;
@@ -129,7 +167,7 @@ function readNumericLine(pic) {
     const {width,height:bh,y}=b;
     const gap=last?b.x-last.x-last.width:0;
     if(gap>height*spacing)line+=' ';
-    if(bh<height*.36 && width<height*.34 && y+bh>base-height*.24){
+    if(b.point || (bh<height*.36 && width<height*.34 && y+bh>base-height*.24)){
       line+='.';
     }else{
       const {char,score}=readGlyph(mask,w,b);

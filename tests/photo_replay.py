@@ -8,7 +8,7 @@ assert len(cases)==360
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844})
- page.goto(os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.5.html'))
+ page.goto(os.getenv('BASELINE_URL','http://127.0.0.1:8188/FieldTest-2.5.html'))
  page.context.set_offline(True)
  page.set_default_timeout(5000)
  ev=page.evaluate

@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import os
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.5.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.6.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':360,'height':760},locale='zh-CN')
@@ -16,7 +16,7 @@ with sync_playwright() as p:
  page.set_default_timeout(7000)
  def tap(s):page.get_by_role('button',name=s,exact=True).first.click()
  ev("create('tr','dc');Object.assign(cur.v,{connection:'Dyn11n11',tap:'1',tester:'模拟试验员',unit:'演示场站',location:'1号箱变'});goto(2)")
- tap('拍照')
+ tap('拍照');tap('手抄记录')
  def fill(s):
   page.locator('#sourceText').fill(s);tap('按顺序分配')
  fill('36 .0')
@@ -34,7 +34,7 @@ with sync_playwright() as p:
  for device in ('ct','pt'):
   ev("page();create('"+device+"','w');goto(2)")
   if device=='ct':page.locator('#use_factory').uncheck()
-  tap('拍照')
+  tap('拍照');tap('手抄记录')
   assert page.locator('#photoDir').input_value()=='phase'
   fill('12000 13000 14000')
   page.locator('#photoChecked').check()
