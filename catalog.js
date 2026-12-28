@@ -1,0 +1,687 @@
+'use strict';
+const ABC = ['A', 'B', 'C'],
+  phases = ABC.map((c) => c + '相'),
+  range = (n) => Array.from({ length: n }, (_, i) => i + 1);
+const kinds = {
+  ct: '电流互感器',
+  pt: '电压互感器',
+  tr: '电力变压器',
+  moa: '氧化锌避雷器',
+  cable: '电力电缆',
+  vcb: '真空断路器',
+  iso: '隔离开关',
+  fuse: '熔断器',
+  box: '35kV 开关',
+  sf: 'SF₆ 断路器',
+  load: '负荷开关',
+  gis: 'GIS 组合电器',
+  relay: '保护屏柜',
+  battery: '直流屏及蓄电池',
+  care: '配电柜维护保养',
+  ground: '接地装置',
+  cap: '并联电容器',
+  react: '电抗器',
+  bus: '母线',
+  bush: '套管',
+  ins: '绝缘子',
+  motor: '交流电动机',
+  gen: '发电机',
+  pv: '光伏组串',
+  inv: '逆变器',
+  storage: '储能电池簇',
+  other: '其他设备',
+};
+const choices = {
+  nature: ['预防性试验', '交接试验'],
+  layout: ['自动选版', '长兴原版', '金华组合版'],
+  count: ['1', '2', '3', '4', '5'],
+  medium: ['浇注式', '油浸式', 'SF₆', '复合薄膜', '其他'],
+  ptMedium: ['电磁式（固态绝缘）', '电磁式（油浸）', '电容式', '其他'],
+  connection: ['Dy11', 'Dyn11', 'Dyn11n11', 'Yyn0', 'YNd11', 'YNyn0d11', 'Yd11', 'Dd0', '其他'],
+  cooltype: ['干式', '油浸式', 'SF₆', '其他'],
+  metal: ['铜', '铝'],
+  moatype: ['无串联间隙', '线路带串联间隙', 'GIS 用', '其他'],
+  insType: ['橡塑', '纸绝缘', '充油', '其他'],
+  verdict: ['待复核', '合格', '不合格', '需进一步检查'],
+};
+const labels = {
+  model: '型号',
+  maker: '制造商',
+  serial: '产品编号',
+  made: '出厂日期',
+  kv: '额定电压 (kV)',
+  amps: '额定电流 (A)',
+  hz: '额定频率 (Hz)',
+  level: '额定绝缘水平',
+  capacity: '额定容量 / 规格',
+  heat: '短时热电流',
+  dynamic: '额定动稳定电流',
+  medium: '绝缘形式',
+  ptMedium: '结构类型',
+  count: '二次绕组组数',
+  connection: '接线组别',
+  cooltype: '变压器类型',
+  kva: '额定容量 (kVA)',
+  volts: '额定电压比',
+  cool: '冷却方式',
+  imp: '短路阻抗 (%)',
+  idle: '空载电流 (%)',
+  phase: '相别',
+  tap: '高压分接位置（逗号分隔）',
+  metal: '绕组材质',
+  tempR: '实测绕组温度 (℃)',
+  tempF: '出厂参考温度 (℃)',
+  tempP: '上次参考温度 (℃)',
+  taps: '调压范围',
+  moatype: '结构类型',
+  uc: '持续运行电压 (kV)',
+  in: '标称放电电流 (kA)',
+  system: '系统电压 (kV)',
+  insType: '绝缘类型',
+  len: '长度 (m)',
+  size: '芯数及截面 (mm²)',
+  ends: '起止位置',
+  rating: 'U₀/U (kV)',
+  close: '合闸操作电压',
+  open: '分闸操作电压',
+  ka: '额定短路开断电流',
+  make: '额定短路关合电流',
+  short: '额定短时耐受电流',
+  mechanism: '操动机构',
+  version: '软件版本',
+  sum: '校验码',
+  ctRatio: 'CT 变比',
+  ptRatio: 'PT 变比',
+  cells: '单体数量',
+  power: '额定功率',
+  rpm: '转速 (r/min)',
+  gas: '额定气压 (MPa)',
+  fault: '额定开断能力',
+  l: '电感 (mH)',
+  c: '电容 (μF)',
+  construction: '结构 / 材质',
+  scope: '设备类型',
+  plateNote: '其他铭牌信息',
+  unit: '运行单位',
+  location: '安装部位 / 设备名称',
+  code: '系统编号',
+  nature: '试验性质',
+  date: '试验日期',
+  temp: '环境温度 (℃)',
+  rh: '相对湿度 (%)',
+  weather: '天气',
+  tester: '试验人员',
+  review: '审核人员',
+  reviewDate: '审核日期',
+  cycle: '要求试验周期',
+  last: '上次试验日期',
+  layout: '报告版式',
+  basis: '补充试验依据',
+  note: '备注',
+  verdict: '试验结论',
+  tool: '设备名称',
+  spec: '规格型号',
+  number: '设备编号',
+  due: '有效日期',
+  customGroup: '实际接线组别',
+  windings: '各侧标记（如 D,yn,yn）',
+  megger: '兆欧表电压 (V)',
+};
+const codes = 'model maker serial made kv amps hz level',
+  sw = codes + ' short close open ka make mechanism',
+  commonPlate = {
+    tr: 'model maker cooltype kva volts amps connection cool imp idle hz phase serial made taps tap metal tempR tempF tempP',
+    ct: 'model maker medium heat dynamic level kv hz made',
+    pt: 'model maker ptMedium kv hz level',
+    moa: 'model maker moatype system kv uc in',
+    cable: 'model maker serial made rating system size len ends insType',
+    vcb: sw,
+    sf: sw + ' gas',
+    iso: codes + ' capacity short mechanism',
+    load: sw,
+    fuse: 'model maker capacity kv amps fault serial made',
+    box: 'model maker serial made',
+    gis: sw + ' gas',
+    relay: 'model maker serial made amps kv version sum ctRatio ptRatio',
+    battery: 'model maker serial made capacity kv cells',
+    ground: 'model maker construction',
+    cap: codes + ' capacity c',
+    react: codes + ' l capacity',
+    motor: codes + ' power rpm',
+    gen: codes + ' power rpm',
+    pv: 'model maker serial made power amps kv cells',
+    storage: 'model maker serial made cells capacity kv',
+    inv: codes + ' power',
+    other: 'scope ' + codes,
+  };
+const instruments = [
+  '绝缘电阻表',
+  '直流高压发生器',
+  '变压器直流电阻测试仪',
+  '回路电阻测试仪',
+  '断路器特性测试仪',
+  '微机继电保护测试仪',
+  '万用表',
+  '避雷器放电计数器校验仪',
+  '交流耐压试验装置',
+  '变比测试仪',
+  '接地电阻测试仪',
+  '数字式双钳相位伏安表',
+];
+const defaultGroups = {
+  ct: 'w',
+  pt: 'w',
+  box: 'w',
+  tr: 'dc withstand core aux',
+  moa: 'ir hv counter',
+  vcb: 'break timing coil loop motor operate secondary',
+  sf: 'break timing coil loop gas',
+  iso: 'iso secR secondary',
+  fuse: 'fuse',
+  cable: 'main phase ac',
+  relay: 'look insulate supply setting fiber sample logic relay',
+  battery: 'battery monitor',
+  care: 'care',
+  ground: 'ground bond',
+  pv: 'pv',
+  inv: 'inv',
+  storage: 'battery',
+};
+function fresh(type) {
+  const v = {
+    nature: choices.nature[0],
+    layout: choices.layout[0],
+    date: localDate(),
+    count: type === 'ct' ? '5' : '3',
+    tap: 'Ⅰ,Ⅱ,Ⅲ,Ⅳ,Ⅴ',
+    cells: '9',
+    verdict: '待复核',
+  };
+  const r = { type, id: uid(), v, extra: [], tools: [{}], on: [] };
+  r.on = (defaultGroups[type] || groups(r)[0].id).split(' ');
+  return r;
+}
+function terminals(r) {
+  return range(Number(r.v.count)).map((i) => r.v['term' + i] || defaultTerminal(r, i));
+}
+function defaultTerminal(r, i) {
+  return r.type === 'ct'
+    ? i + 'S1—' + i + 'S2'
+    : i === Number(r.v.count) && i > 1
+      ? 'da—dn'
+      : i + 'a—' + i + 'n';
+}
+function plate(r) {
+  const keys = (commonPlate[r.type] || codes).split(' ');
+  if (r.type === 'tr' && r.v.connection === '其他') keys.push('customGroup', 'windings');
+  return [...keys, 'megger', 'plateNote'];
+}
+function phasesPlate(r) {
+  if (!['ct', 'pt', 'moa'].includes(r.type)) return [];
+  const props = r.type === 'ct' ? ['no'] : r.type === 'moa' ? ['mod', 'no', 'made'] : ['no', 'made'];
+  return props.map((p) => [
+    { no: '产品编号', mod: '分相型号', made: '出厂日期' }[p],
+    ...ABC.map((c) => p + c),
+  ]);
+}
+function parts(v) {
+  const conn =
+    v.connection === 'Dyn11n11'
+      ? ['D', 'yn', 'yn']
+      : v.connection === '其他'
+        ? (v.windings || '')
+            .split(/[,，]/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : v.connection?.match(/YN?|D|yn?|d/g) || [];
+  const taps = [...new Set((v.tap || '').split(/[,，、\s]+/).filter(Boolean))];
+  return conn.map((code, i) => ({
+    code,
+    neutral: /n/i.test(code),
+    label:
+      i === 0
+        ? '高压侧'
+        : i === 1 && conn[2]
+          ? conn[1] === conn[2]
+            ? '低压侧Ⅰ'
+            : '中压侧'
+          : i === 2
+            ? conn[1] === conn[2]
+              ? '低压侧Ⅱ'
+              : '低压侧'
+            : '低压侧',
+    taps: i === 0 ? taps : ['—'],
+    i,
+  }));
+}
+function groups(r) {
+  const { type: k, v } = r,
+    out = [];
+  const group = (id, title, heads, rows, hint = '') => out.push({ id, title, heads, rows, hint });
+  const grid = (id, title, h, rs, hint) =>
+    group(
+      id,
+      title,
+      h.split('|'),
+      rs.map((label, i) => [
+        label,
+        ...h
+          .split('|')
+          .slice(1)
+          .map((_, j) => id + i + '_' + j),
+      ]),
+      hint,
+    );
+  const tri = (id, title, rs, hint) =>
+    group(
+      id,
+      title,
+      ['测量项目', ...phases],
+      rs.map(([key, label]) => [label, ...ABC.map((c) => key + c)]),
+      hint,
+    );
+  const list = (id, title, rs = checks[id]) => grid(id, title, '检查项目|结果|备注', rs);
+  const secondary = () =>
+    group(
+      'secondary',
+      '二次回路检查',
+      ['功能检查', '是否正常'],
+      checks.secondary.map((s, i) => [s, 'check' + i]),
+    );
+  const loop = () =>
+    tri('loop', '导电回路电阻', [
+      ['current', '试验电流 (A)'],
+      ['factory', '出厂值 (μΩ)'],
+      ['loop', '实测值 (μΩ)'],
+      ['max', '厂家上限 (μΩ)'],
+    ]);
+  const ir = () =>
+    tri('basic', '绝缘电阻与交流耐压', [
+      ['before', '试前 (MΩ)'],
+      ['after', '试后 (MΩ)'],
+      ['acU', '电压 (kV)'],
+      ['acF', '频率 (Hz)'],
+      ['acT', '时间 (min)'],
+      ['acOk', '结果'],
+    ]);
+  const loss = () =>
+    tri('loss', '介质损耗及电容量', [
+      ['tan', 'tanδ (%)'],
+      ['cap', '电容量 (pF)'],
+      ['tan0', '出厂 tanδ (%)'],
+      ['cap0', '出厂电容量 (pF)'],
+    ]);
+  const pd = () =>
+    tri('pd', '局部放电测量', [
+      ['pdU', '测量电压 (kV)'],
+      ['pdQ', '放电量 (pC)'],
+      ['pdB', '背景 (pC)'],
+    ]);
+  const gas = () =>
+    grid('gas', 'SF₆ 气体及密度继电器', '气室|压力 (MPa)|微水 (μL/L)|泄漏率 (%)|报警值|闭锁值', phases);
+  if (['ct', 'pt', 'box'].includes(k)) {
+    const ct = k === 'ct',
+      ts = k === 'box' ? [] : terminals(r);
+    const positions =
+      k === 'box'
+        ? ['开关下触头盒']
+        : [
+            '一次绕组对二次及地',
+            ...ts.map((t, i) => t + ' 对 ' + [...ts.filter((_, j) => j !== i), '一次及地'].join('、')),
+          ];
+    group(
+      'w',
+      '绕组的绝缘电阻及交流耐压试验',
+      [
+        '测试绕组',
+        ct ? '出厂耐压 (kV)' : '耐压 (kV)',
+        '频率 (Hz)',
+        '时间 (min)',
+        ...phases.flatMap((c) => [c + '前 (MΩ)', c + '后 (MΩ)']),
+      ],
+      positions.map((p, i) => [
+        p,
+        ...['u', 'f', 't', 'A0', 'A1', 'B0', 'B1', 'C0', 'C1'].map((a) => 'w' + i + a),
+      ]),
+      '前、后分别填写耐压前后绝缘电阻，允许输入 >10000 等仪表示值。',
+    );
+    if (ct)
+      tri('freq', '交流耐压电压及结果', [
+        ['testU', '试验电压 (kV)'],
+        ['result', '结果'],
+      ]);
+    if (ts.length) {
+      group(
+        'ratio',
+        '互感器的变比检查',
+        ['相别 / 绕组', '额定变比', ct ? '一次 (A)' : '一次 (V)', ct ? '二次 (A)' : '二次 (V)', '实测变比'],
+        phases.flatMap((p, n) =>
+          ts.map((t, i) => [p + ' ' + t, ...['ref', 'in', 'out', 'actual'].map((a) => a + n + '_' + i)]),
+        ),
+      );
+      grid('res', '绕组直流电阻', '绕组|A相 (Ω)|B相 (Ω)|C相 (Ω)', ['一次', ...ts]);
+      grid('pol', '极性及接线检查', '绕组|A相|B相|C相', ts);
+      grid(
+        'excite',
+        '励磁特性',
+        '绕组|电压 (V)|A相 (mA)|B相 (mA)|C相 (mA)',
+        ts.flatMap((t) => [t + ' ①', t + ' ②', t + ' ③']),
+      );
+      tri('end', '末屏或接地端绝缘', [
+        ['end', '对地绝缘 (MΩ)'],
+        ['endT', 'tanδ (%)'],
+      ]);
+      loss();
+      pd();
+      gas();
+    }
+  } else if (k === 'tr') {
+    const sides = parts(v),
+      rows = [];
+    for (const p of sides)
+      for (const tap of p.taps) {
+        const prefix = 'd_' + p.i + '_' + p.code + '_' + encodeURIComponent(tap) + '_';
+        (p.neutral ? ['A-O', 'B-O', 'C-O'] : ['A-B', 'B-C', 'C-A']).forEach((c, i) =>
+          rows.push([
+            p.label + ' ' + tap + ' ' + (p.i ? c.toLowerCase() : c),
+            ...['F', 'P', 'R', '=T', '=E', '=D'].map((a) => a + prefix + i),
+          ]),
+        );
+      }
+    group(
+      'dc',
+      '绕组直流电阻测量',
+      ['绕组 / 分接 / 相别', '出厂 (mΩ)', '上次 (mΩ)', '实测 (mΩ)', '折算 (mΩ)', '偏差 (%)', '相间差 (%)'],
+      rows,
+      '先选接线组别。按三相平均值计算相间差，预试对比上次，交接对比出厂值。折算需填写材质和两次绕组温度。',
+    );
+    const coils = sides.map(
+      (p) =>
+        p.label +
+        '对' +
+        sides
+          .filter((q) => q !== p)
+          .map((q) => q.label)
+          .join('、') +
+        '及地',
+    );
+    grid(
+      'withstand',
+      '绕组连同套管的绝缘电阻及交流耐压',
+      '测试绕组|试前 (MΩ)|试后 (MΩ)|出厂 (kV)|电压 (kV)|频率 (Hz)|时间 (min)',
+      coils,
+    );
+    grid(
+      'absorb',
+      '绝缘电阻、吸收比及极化指数',
+      '测试绕组|R15s (MΩ)|R60s (MΩ)|R600s (MΩ)|吸收比|极化指数|上次同温 R60s',
+      coils,
+    );
+    grid('core', '铁心、夹件及紧固件绝缘', '测试位置|绝缘 (MΩ)|接地电流 (mA)', [
+      '紧固件对铁心及外壳',
+      '铁心对外壳',
+      '夹件对外壳',
+    ]);
+    list('aux', '辅助设备功能检查', [
+      '测温装置及显示',
+      '风机、温控及报警',
+      '有载调压及闭锁',
+      '气体继电器及保护',
+    ]);
+    grid(
+      'trRatio',
+      '电压比及接线组别',
+      '绕组及分接|额定变比|AB/ab|BC/bc|CA/ca|实测组别',
+      sides.slice(1).flatMap((p) => sides[0].taps.map((t) => p.label + ' ' + t)),
+    );
+    grid('oil', '绝缘油及溶解气体分析', '取样位置|击穿 (kV)|水分 (mg/L)|总烃 (μL/L)|H₂ (μL/L)|C₂H₂ (μL/L)', [
+      '本体',
+      '分接开关',
+    ]);
+    grid(
+      'z',
+      '短路阻抗及绕组变形',
+      '组合|出厂 (%)|实测 (%)|频响分析|结论',
+      sides.slice(1).map((p) => '高压侧 / ' + p.label),
+    );
+    loss();
+    pd();
+    gas();
+  } else if (k === 'moa') {
+    tri('ir', '绝缘电阻测量', [
+      ['body', '本体对地 (MΩ)'],
+      ['base', '底座对地 (MΩ)'],
+      ['irMin', '本体厂家下限 (MΩ)'],
+    ]);
+    tri(
+      'hv',
+      '直流高压发生器试验',
+      [
+        ['minU', '标准 / 产品下限 (kV)'],
+        ['refU', v.nature === '交接试验' ? '厂家实测 (kV)' : '初值或技术值 (kV)'],
+        ['u1', 'U₁ₘₐ (kV)'],
+        ['=dev', '偏差 (%)'],
+        ['=u75', '0.75 U₁ₘₐ (kV)'],
+        ['i0', '泄漏电流初值 (μA)'],
+        ['leak', '0.75 U₁ₘₐ 泄漏 (μA)'],
+        ['=deltaI', '泄漏变化 (%)'],
+        ['u3', 'U₃ₘₐ (kV)'],
+        ['ripple', '波纹系数 (%)'],
+      ],
+      '按整支或分节分别建档。参考电压下限由 GB 11032 及产品文件确定。',
+    );
+    tri('counter', '放电计数器动作检查', [
+      ['old', '动作前读数'],
+      ['times', '试验次数'],
+      ['new', '动作后读数'],
+      ['ok', '动作情况'],
+      ['meter', '监视电流表指示'],
+    ]);
+    tri('live', '运行电压下全电流及阻性电流', [
+      ['vol', '运行电压 (kV)'],
+      ['total', '全电流 (μA)'],
+      ['resist', '阻性电流 (μA)'],
+      ['refI', '阻性电流初值 (μA)'],
+    ]);
+    tri('power', '工频参考电压及放电试验', [
+      ['hzU', '工频参考电压 (kV)'],
+      ['cont', '持续电流 (μA)'],
+      ['flash', '放电电压 (kV)'],
+      ['cut', '切断时间 (s)'],
+    ]);
+    gas();
+  } else if (k === 'cable') {
+    tri('main', '主绝缘电阻 · 各相对其余两相及地', [
+      ['pre', '耐压前 60s (MΩ)'],
+      ['post', '耐压后 60s (MΩ)'],
+    ]);
+    tri('phase', '线路两端相位检查', [
+      ['start', '首端'],
+      ['finish', '末端'],
+      ['match', '与电网相位一致性'],
+    ]);
+    tri('ac', '主绝缘交流耐压', [
+      ['volt', '电压 (kV)'],
+      ['freq', '谐振频率 (Hz)'],
+      ['time', '时间 (min)'],
+      ['result', '结果'],
+    ]);
+    tri(
+      'cabledc',
+      '直流耐压及泄漏电流',
+      [
+        ['ut', 'Ut (kV)'],
+        ...['0.25', '0.5', '0.75', '1'].map((f, i) => ['step' + i, f + ' Ut 1min (μA)']),
+        ['end15', '1 Ut 15min (μA)'],
+      ],
+      '请先核实电缆类型及适用条件，直流耐压并非所有电缆的默认项目。',
+    );
+    tri('sheath', '护套及内衬层试验', [
+      ['sheath', '外护套 (MΩ/km)'],
+      ['liner', '内衬层 (MΩ/km)'],
+      ['coverU', '直流耐压 (kV)'],
+      ['coverT', '时间 (min)'],
+      ['coverOk', '结果'],
+    ]);
+    tri('screen', '屏蔽层及交叉互联', [
+      ['cu', '屏蔽层电阻 (mΩ)'],
+      ['wire', '导体电阻 (mΩ)'],
+      ['cross', '交叉互联检查'],
+    ]);
+    pd();
+  } else if (['vcb', 'sf', 'iso', 'load', 'gis', 'fuse'].includes(k)) {
+    if (k === 'fuse') tri('fuse', '直流电阻', [['fuse', '直流电阻 (Ω)']]);
+    if (k === 'iso') {
+      tri('iso', '主回路绝缘电阻', [['iso', '绝缘电阻 (MΩ)']]);
+      group('secR', '二次回路绝缘电阻', ['试验项目', '实测值 (MΩ)'], [['二次回路', 'secR']]);
+    }
+    grid('break', '绝缘电阻及交流耐压试验', '试验位置|试前 (MΩ)|试后 (MΩ)|电压 (kV)|时间 (min)|结果', [
+      'A相/B、C相及地',
+      'B相/C、A相及地',
+      'C相/A、B相及地',
+      'A相断口',
+      'B相断口',
+      'C相断口',
+    ]);
+    if (k !== 'fuse') {
+      tri('timing', '分合闸时间、弹跳及同期性', [
+        ['cl', '合闸 (ms)'],
+        ['bounce', '弹跳 (ms)'],
+        ['op', '分闸 (ms)'],
+        ['clSpeed', '合闸速度 (m/s)'],
+        ['opSpeed', '分闸速度 (m/s)'],
+        ['limitBounce', '厂家弹跳上限 (ms)'],
+      ]);
+      grid('coil', '线圈绝缘电阻及直流电阻', '项目|绝缘 (MΩ)|出厂 (Ω)|实测 (Ω)|厂家上限 (Ω)', [
+        '分闸线圈',
+        '合闸线圈',
+        '合闸接触器',
+      ]);
+      loop();
+      grid('motor', '储能电机操作试验', '项目|电压 (V)|储能时间 (s)|动作情况', ['储能电机']);
+      grid('operate', '分合闸操作试验', '项目|额定 (V)|最低动作 (V)|可靠不动作 (V)|动作情况', [
+        '合闸线圈',
+        '分闸线圈',
+      ]);
+      secondary();
+      tri('rod', '有机材料传动杆绝缘', [['rod', '常温绝缘 (MΩ)']]);
+      if (['sf', 'gis'].includes(k)) {
+        gas();
+        pd();
+        loss();
+      }
+    }
+  } else if (k === 'relay') {
+    list('look', '外观及接线检查');
+    grid('insulate', '绝缘试验', '试验项目|绝缘电阻 (MΩ)|结论', [
+      '交流电压回路对地',
+      '交流电流回路对地',
+      '直流回路对地',
+      '跳合闸回路及接点之间',
+    ]);
+    list('supply', '上电检查');
+    list('setting', '定值修改、开入、开出量检查');
+    list('fiber', '光纤通道检查');
+    grid('sample', '采样特性检查', '检查通道|输入值|A相|B相|C相|结论', [
+      '电流 1',
+      '电流 2',
+      '电流 3',
+      '电压 1',
+      '电压 2',
+      '电压 3',
+    ]);
+    grid('logic', '动作逻辑和动作值校验', '保护名称|保护定值|动作时间|实测动作值|实测时间|结论', [
+      '过流Ⅰ段',
+      '过流Ⅱ段',
+      '过流Ⅲ段',
+      '分相差动',
+      '零序保护',
+      '过压保护',
+      '低压保护',
+      '频率保护',
+    ]);
+    list('relay', '整组传动试验');
+  } else if (k === 'battery' || k === 'storage') {
+    grid(
+      'battery',
+      '单体电池检查',
+      '电池编号|电压 (V)|内阻 (mΩ)|温度 (℃)',
+      range(Math.min(500, Math.floor(+v.cells) || 0)).map((n) => '#' + n),
+    );
+    grid('monitor', '电池组及监控', '检测位置|电压 (V)|电流 (A)|检查结果', [
+      '电池组端',
+      '浮充',
+      '均充',
+      '放电',
+    ]);
+    list('alarm', '信号及报警', [
+      '闪光系统',
+      '绝缘监察系统',
+      '电压监视系统',
+      '光字牌',
+      '声响',
+      '电池管理系统',
+    ]);
+  } else if (k === 'care') list('care', '配电柜维护保养记录');
+  else if (k === 'ground') {
+    grid(
+      'ground',
+      '接地装置试验',
+      '测点|接地阻抗 (Ω)|设计上限 (Ω)|接触电压 (V)|跨步电压 (V)',
+      range(6).map((i) => '测点 ' + i),
+    );
+    grid(
+      'bond',
+      '电气完整性',
+      '测点|导通电阻 (mΩ)|设计上限 (mΩ)',
+      range(10).map((i) => '测点 ' + i),
+    );
+  } else if (k === 'pv' || k === 'inv') {
+    grid(
+      k,
+      k === 'pv' ? '组串电气测量' : '逆变器直流侧测量',
+      '回路|开路电压 (V)|电流 (A)|正对地 (MΩ)|负对地 (MΩ)|极性',
+      range(10).map((i) => '回路 ' + i),
+    );
+    list('safety', '并网保护检查', ['绝缘监测', '防孤岛', '过欠压', '过欠频', '急停及联锁']);
+  } else {
+    ir();
+    if (['react', 'motor', 'gen', 'bus'].includes(k))
+      tri('res', '直流电阻', [
+        ['r', '实测 (mΩ)'],
+        ['ref', '出厂 (mΩ)'],
+      ]);
+    if (['cap', 'react', 'bush', 'ins'].includes(k)) loss();
+    if (k === 'cap')
+      tri('capacitance', '电容量与放电', [
+        ['uf', '电容量 (μF)'],
+        ['dis', '放电时间 (s)'],
+      ]);
+    if (k === 'react')
+      tri('reactance', '电抗值', [
+        ['xl', '电抗 (Ω)'],
+        ['ind', '电感 (mH)'],
+      ]);
+    if (k === 'motor' || k === 'gen')
+      tri('rotate', '旋转电机试验', [
+        ['stator', '定子绝缘 (MΩ)'],
+        ['rotor', '转子绝缘 (MΩ)'],
+        ['load', '空载电流 (A)'],
+        ['vib', '振动 (μm)'],
+      ]);
+    if (k === 'bus') loop();
+    pd();
+  }
+  list('visual', '外观与红外测温', ['外观、接线与接地', '红外测温及异常点', '附件及标识']);
+  r.extra.forEach((x, i) => grid('extra' + i, x.title, '测点|实测值|单位|下限|上限|依据 / 备注', x.points));
+  return out;
+}
+function active(r) {
+  return groups(r).filter((g) => r.on.includes(g.id));
+}
+function filled(v) {
+  return v != null && String(v).trim() !== '';
+}
+function hasRow(v, row) {
+  return row.slice(1).some((k) => !k.startsWith('=') && filled(v[k]));
+}

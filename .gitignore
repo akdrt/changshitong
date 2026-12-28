@@ -1,0 +1,10 @@
+*.jks
+*.keystore
+*.apk
+*.idsig
+*.pdf
+node_modules/
+vendor/
+assets.js
+dist/
+__pycache__/
