@@ -11,7 +11,7 @@ const kinds = {
   vcb: '真空断路器',
   iso: '隔离开关',
   fuse: '熔断器',
-  box: '35kV 开关',
+  box: '开关柜',
   sf: 'SF₆ 断路器',
   load: '负荷开关',
   gis: 'GIS 组合电器',
@@ -32,6 +32,8 @@ const kinds = {
   other: '其他设备',
 };
 const choices = {
+  oilStage: ['变压器运行油','变压器投运前油','其他'],
+  oilElectrode: ['GB/T 507 平板电极','GB/T 507 其他电极','其他'],
   nature: ['预防性试验', '交接试验'],
   layout: ['自动选版', '长兴原版', '金华组合版'],
   count: ['1', '2', '3', '4', '5'],
@@ -41,7 +43,7 @@ const choices = {
   cooltype: ['干式', '油浸式', 'SF₆', '其他'],
   metal: ['铜', '铝'],
   moatype: ['无串联间隙', '线路带串联间隙', 'GIS 用', '其他'],
-  insType: ['橡塑', '纸绝缘', '充油', '其他'],
+  insType: ['橡塑','挤包橡塑', '纸绝缘', '充油', '其他'],
   verdict: ['待复核', '合格', '不合格', '需进一步检查'],
 };
 const labels = {
@@ -76,7 +78,12 @@ const labels = {
   moatype: '结构类型',
   uc: '持续运行电压 (kV)',
   in: '标称放电电流 (kA)',
-  system: '系统电压 (kV)',
+  system: '系统电压等级 (kV)',
+  oilStage: '油样用途与状态',
+  oilElectrode: '击穿试验电极',
+  absTemp: '绝缘测量油温 (℃)',
+  lossTemp: '介损对应温度 (℃)',
+  lossVoltage: '介损测量电压 (kV)',
   insType: '绝缘类型',
   len: '长度 (m)',
   size: '芯数及截面 (mm²)',
@@ -140,7 +147,7 @@ const codes = 'model maker serial made kv amps hz level',
     iso: codes + ' capacity short mechanism',
     load: sw,
     fuse: 'model maker capacity kv amps fault serial made',
-    box: 'model maker serial made',
+    box: 'model maker serial made kv',
     gis: sw + ' gas',
     relay: 'model maker serial made amps kv version sum ctRatio ptRatio',
     battery: 'model maker serial made capacity kv cells',
@@ -211,8 +218,29 @@ function defaultTerminal(r, i) {
       ? 'da—dn'
       : i + 'a—' + i + 'n';
 }
+const systemTypes = new Set(('ct pt cvt tr moa cable vcb iso load fuse sf gis box rmu bus bush ins arc neutral cap react oltc gen motor wind inv svg other relay feeder differential oilTest sfTest pdSurvey thermal acb lvBoard lvCable rcd care ground').split(' '));
+const systemLevels = ['0.4','0.69','0.8','1','3','6','10','20','35','66','110','220','330','500','750'];
+function systemLabel(r) {
+  return ({tr:'高压侧电压等级 (kV)',oilTest:'所属设备电压等级 (kV)',feeder:'一次系统电压等级 (kV)',
+    differential:'一次系统电压等级 (kV)',relay:'一次系统电压等级 (kV)'})[r.type] || labels.system;
+}
+function voltageNumber(value) {
+  const match=String(value??'').normalize('NFKC').trim().match(/^(\d+(?:\.\d+)?|\.\d+)\s*(?:kV)?$/i);
+  return match && +match[1]>0 && Number.isFinite(+match[1]) ? +match[1] : null;
+}
+function voltageText(r) {
+  const level=voltageNumber(r.v.system);
+  return level ? level+' kV' : '';
+}
 function plate(r) {
   const keys = (commonPlate[r.type] || codes).split(' ');
+  if (systemTypes.has(r.type) && !keys.includes('system')) keys.unshift('system');
+  if (r.type==='tr' && r.on.includes('absorb') && r.v.cooltype==='油浸式') keys.push('absTemp');
+  if (['ct','pt'].includes(r.type) && r.on.includes('loss')) keys.push('lossTemp','lossVoltage');
+  if (['oilTest','tr'].includes(r.type) && r.on.some(id=>['oilBreak','oilLab','oilGas'].includes(id))) {
+    keys.push('oilStage');
+    if (r.on.includes('oilBreak')) keys.push('oilElectrode');
+  }
   if (r.type === 'tr' && r.v.connection === '其他') keys.push('customGroup', 'windings');
   return [...keys, 'megger', 'plateNote'].filter(
     (key) => (key !== 'tempF' || useReference(r.v, 'factory')) &&

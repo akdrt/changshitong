@@ -96,7 +96,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.7 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.8 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -194,15 +194,16 @@ function home() {
   const count = db.records.length;
   $('#content').innerHTML =
     `<div class="bar intro"><h1>试验记录</h1>${btn('新建记录', 'picker()', 'primary', 'plus')}</div>
- ${count ? `<div class="search">${icon('find')}<input type="search" placeholder="搜索场站、设备或编号" oninput="records(this.value)"></div>` : ''}
+ ${count ? `<div class="search">${icon('find')}<input type="search" placeholder="搜索场站、设备、编号或电压等级" oninput="records(this.value)"></div>` : ''}
  <div class="spread section"><h2>常用设备</h2>${btn('全部模板', 'picker()', '', 'right')}</div><div class="types">${devices(Object.keys(quick))}</div>
  <button type="button" class="importLauncher" onclick="importReadings()">${icon('save')}<span>导入仪器日志<small>CSV、TSV、XLSX</small></span>${icon('right')}</button>
  <div class="spread section"><h2>最近记录</h2><small>共 ${count} 条</small></div><div id="records"></div>`;
   records('');
 }
 function records(q) {
-  const records = db.records.filter((r) =>
-    [r.v.unit, r.v.code, r.v.serial, kinds[r.type], r.v.location, r.v.model, r.type]
+  const level = q.trim().match(/^(\d+(?:\.\d+)?)\s*kv$/i);
+  const records = db.records.filter((r) => level ? voltageNumber(r.v.system)===+level[1] :
+    [r.v.unit, r.v.code, r.v.serial, voltageText(r), kinds[r.type], r.v.location, r.v.model, r.type]
       .join(' ')
       .toLowerCase()
       .includes(q.toLowerCase().trim()),
@@ -216,7 +217,7 @@ function recordLine(r, select = false) {
   const id = r.id,
     { v } = r,
     n = inspect(r).warnings.length;
-  return `<div class="record">${select ? `<input aria-label="选择记录" type="checkbox" ${selected.has(id) ? 'checked' : ''} onchange="choose('${id}',this.checked)">` : glyph(r.type)}<button class="grow" onclick="${select ? 'this.previousElementSibling.click()' : `edit('${id}')`}">${esc(v.location || kinds[r.type])}<small>${select?'<span class="bookIndex" data-id="'+id+'"></span>':''}${esc([v.unit, v.location ? kinds[r.type] : '', v.date].filter(Boolean).join(' · '))}</small></button><small class="${n ? 'warn' : ''}">${n ? n + ' 项异常' : esc(v.verdict)}</small>${select ? '' : btn('更多', `menu('${id}')`, 'icon', 'more')}</div>`;
+  return `<div class="record">${select ? `<input aria-label="选择记录" type="checkbox" ${selected.has(id) ? 'checked' : ''} onchange="choose('${id}',this.checked)">` : glyph(r.type)}<button class="grow" onclick="${select ? 'this.previousElementSibling.click()' : `edit('${id}')`}">${esc(v.location || kinds[r.type])}<small>${select?'<span class="bookIndex" data-id="'+id+'"></span>':''}${esc([v.unit, v.location ? kinds[r.type] : '', voltageText(r), v.date].filter(Boolean).join(' · '))}</small></button><small class="${n ? 'warn' : ''}">${n ? n + ' 项异常' : esc(v.verdict)}</small>${select ? '' : btn('更多', `menu('${id}')`, 'icon', 'more')}</div>`;
 }
 function menu(id) {
   pop(
@@ -294,11 +295,29 @@ function goto(i, keep = false) {
   if (i === 2 || i === 3) refresh();
   window.scrollTo(0, keep ? pos : 0);
 }
+function voltageField(r) {
+  if(!systemTypes.has(r.type))return '';
+  const value=r.v.system || '';
+  return `<div class="voltageField wide">
+    <label>${systemLabel(r)}<input data-key="system" data-bind="v" inputmode="decimal" maxlength="16" placeholder="可直接输入其他等级" value="${esc(value)}" list="voltageOptions"></label>
+    <datalist id="voltageOptions">${systemLevels.map(n=>`<option value="${n}">${n} kV</option>`).join('')}</datalist>
+    <div class="levelChoices">${['10','35','110','220'].map(n=>`<button type="button" aria-pressed="${voltageNumber(value)===+n}" onclick="chooseLevel(this)" data-level="${n}">${n} kV</button>`).join('')}</div>
+    <small id="voltageHint">${voltageHint(value)}</small></div>`;
+}
+function voltageHint(value) {
+  return filled(value) && !voltageNumber(value) ? '请以 kV 填正数，例如 0.4、10 或 35。' :
+    '按所接系统填写。额定电压按铭牌另填，试验电压按实际记录。';
+}
+function chooseLevel(button) {
+  const field=$('.voltageField input');
+  field.value=button.dataset.level;
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+}
 function basic() {
   return (
     panel(
       '场站与设备',
-      fields(['unit', 'location', 'code', 'nature', 'date']) +
+      fields(['unit', 'location', 'code', 'nature', 'date']) + voltageField(cur) +
         '<div class="info" id="ref">' +
         reference() +
         '</div>',
@@ -344,7 +363,7 @@ function nameplate() {
   s += panel(
     '铭牌参数',
     (r.type === 'tr' ? comparisonOptions(['factory', 'previous']) : '') +
-    fields(plate(r)) +
+    voltageField(r) + fields(plate(r).filter(k=>k!=='system')) +
       (r.type === 'tr'
         ? '<p>分接位置用逗号分隔。无中性点引出的绕组按线间记录，带 n 的绕组按相对中性点记录。</p>'
         : ''),
@@ -424,13 +443,18 @@ function toggleReference(kind, enabled) {
   goto(step, true);
   all('#stage details').forEach((s, i) => (s.open = opened[i]));
 }
+function voltageSummary(r) {
+  const info=inspect(r).voltageNotes;
+  if(!info.length && !systemTypes.has(r.type))return '';
+  return `<div class="info"><div class="spread"><b>${esc([r.v.nature,voltageText(r)||'电压等级未填'].join(' · '))}</b>${btn('核对铭牌','goto(1)','tint')}</div>${info.map(s=>'<p>'+esc(s)+'</p>').join('')}</div>`;
+}
 function tests() {
   let gs = active(cur);
   const rowInput = (key, title) =>
     `<label>${esc(title)}<input data-bind="v" data-key="${esc(key)}" maxlength="80" ${key.startsWith('=') ? 'readonly placeholder="自动"' : ''} value="${esc(cur.v[key])}"></label>`;
   return (
     `<div class="spread section"><h2>已选 ${gs.length} 项</h2>${btn('选择项目', 'chooseTests()', 'tint', 'plus')}</div><p>可从“选择项目”切换组合或增减项目。空白项目不导出。</p>` +
-    comparisonOptions(referenceKinds(cur)) +
+    voltageSummary(cur) + comparisonOptions(referenceKinds(cur)) +
     gs
       .map(
         (
@@ -532,7 +556,7 @@ function reviewPage() {
     .filter((g) => !g.rows.some((row) => hasRow(cur.v, row)))
     .map((g) => g.title);
   return (
-    panel(
+    voltageSummary(cur) + panel(
       '数据核查',
       `<p>${a.warnings.length} 项异常　${rest.length - a.warnings.length} 项需复核　${ok.length} 项在范围内</p><div class="notice">${skipped.length ? skipped.join('、') + '已关闭，相关比较未执行。' : ''}仅核对部分数值条件。未列出的读数、厂家要求、试验条件和项目完整性需人工复核。范围内不代表设备合格。</div>${missing.length ? `<p>空白项目将略去：${esc(missing.join('、'))}</p>` : ''}${rulesHTML(rest)}${ok.length ? `<details><summary>查看范围内的核查项</summary>${rulesHTML(ok)}</details>` : ''}`,
     ) +
@@ -567,13 +591,17 @@ dom.addEventListener('input', (e) => {
     el.value = dest[k] || '';
     return;
   }
+  if (k==='system') {
+    for(const button of all('.levelChoices button'))button.setAttribute('aria-pressed',String(voltageNumber(el.value)===+button.dataset.level));
+    $('#voltageHint').textContent=voltageHint(el.value);
+  }
   dest[k] = el.value;
   if (b !== 'meta' && !['verdict', 'review', 'reviewDate', 'note', 'layout'].includes(k)) invalidate();
   save();
   if (b === 'meta') return;
   if (k === 'nature') $('#ref').textContent = reference();
 
-  if (['count', 'connection'].includes(k)) goto(1, true);
+  if (['count', 'connection','cooltype'].includes(k)) goto(1, true);
   if (step >= 2) refresh();
 });
 
@@ -664,9 +692,9 @@ function library() {
        `<div class="panel book">${glyph('book')}<div class="grow"><h3>${n}</h3><p>${s}</p></div>${btn('保存原文', `saveFile('${n.replace('/', '')}.pdf','application/pdf',bytes(assets.${k}))`, 'tint')}</div>`,
    )
    .join('')}
- <details><summary>自动核查的适用范围</summary><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
+ <details><summary>自动核查的适用范围</summary><p>按设备及试验性质核对电压等级。额定电压、系统电压和电缆 U₀/U 分开取值。变压器油需确认油样状态及电极，介损需核对温度、结构及测量电压。具体条件和条款见试验项目页。</p><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
  ${panel('本机数据', `<p>已保存 ${db.records.length} 条记录。清除应用数据、卸载或移动 HTML 可能造成记录丢失。定期导出 JSON，妥善保管含现场信息的文件。</p>${btn('备份与恢复', 'backup()', 'tint', 'save')}`)}
- <details><summary>新版模板与适用条件</summary><p>2.7 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.5　离线运行 · Tesseract.js / PDF-lib</p>`;
+ <details><summary>新版模板与适用条件</summary><p>2.8 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.8　离线运行 · Tesseract.js / PDF-lib</p>`;
 }
 function backup() {
   pop(
@@ -765,6 +793,10 @@ function validSet(ids, exporting) {
   }
   const rs = ids.map(rid);
   for (const r of rs) {
+    if(filled(r.v.system) && !voltageNumber(r.v.system)){
+      alert((r.v.location||kinds[r.type])+' 的系统电压等级无效，请按 kV 填写正数。');
+      return;
+    }
     if (
       !active(r).some((g) =>
         g.rows.some((row) => g.id==='dc' ? row.some(key=>key.startsWith('Rd_') && filled(r.v[key]) && r.v[key].trim()!=='/') :
@@ -867,7 +899,8 @@ function suggestions(text) {
     model: /^(?:产品|设备)?(?:型号|型式|Model)[:：]?([A-Z][A-Za-z0-9._/()×+-]*)/i,
     serial: /(?:出厂编号|产品编号|出厂序号|编号|S\/N)[:：]?([a-z0-9.-]+)/i,
     made: /(?:制造日期|出厂日期|生产日期)[:：]?([\d./年月-]+)/,
-    kv: /额定电压[:：]?([\d.]+)kV/i,
+    system: /^(?:系统标称电压|系统电压等级|系统电压)[:：]?(\d+(?:\.\d+)?)kV(?!A)/i,
+    kv: /额定电压[:：]?([\d.]+)kV(?!A)/i,
     amps: /额定电流[:：]?([\d.]+)A/i,
     kva: /额定容量[:：]?([\d.]+)kVA/i,
     hz: /频率[:：]?([\d.]+)/,
@@ -991,6 +1024,7 @@ function rawCSV(rs) {
       '安装部位',
       '设备类型',
       '系统编号',
+      '电压等级 (kV)',
       '试验日期',
       '试验依据',
       '试验人员',
@@ -1004,12 +1038,13 @@ function rawCSV(rs) {
   ];
   for (const r of rs) {
     const { v } = r,
-      { calc, items } = inspect(r);
+      { calc, items, voltageNotes } = inspect(r);
     function row(...cells) {
-      table.push([v.unit, v.location, kinds[r.type], v.code, v.date, reportBasis(r), v.tester, ...cells]);
+      table.push([v.unit, v.location, kinds[r.type], v.code, voltageNumber(v.system)??'', v.date, reportBasis(r), v.tester, ...cells]);
     }
+    for (const text of voltageNotes) row('电压等级核查', '', '', '', '', text);
     for (const key of ['weather', 'temp', 'rh', 'basis', 'cycle', 'last', ...plate(r)])
-      if (filled(v[key])) row('基本信息', '', labels[key], v[key]);
+      if (filled(v[key])) row('基本信息', '', key==='system'?systemLabel(r):labels[key], v[key]);
     if (['ct', 'pt'].includes(r.type))
       terminals(r).forEach((t, i) =>
         ['ratio', 'class', 'va'].forEach((p, j) =>
@@ -1045,7 +1080,7 @@ function rawCSV(rs) {
     return '"' + s.replaceAll('"', '""') + '"';
   };
   return (
-    '\ufeff' + table.map((a) => Array.from({ length: 13 }, (_, i) => quote(a[i])).join(',')).join('\r\n')
+    '\ufeff' + table.map((a) => Array.from({ length: table[0].length }, (_, i) => quote(a[i])).join(',')).join('\r\n')
   );
 }
 function exportRaw(ids) {

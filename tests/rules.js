@@ -38,7 +38,7 @@ for(const [m,l] of [[21,'ok'],[21.01,'warn'],[19,'ok'],[18.9,'warn']])check('u1A
 check('leakC','moa',{moatype:'无串联间隙',system:'750',leakC:'65'},true,'ok');
 check('leakC','moa',{moatype:'无串联间隙',system:'110',leakC:'65'},true,'warn');
 check('preA','cable',{system:'35',insType:'橡塑',preA:'999'},false,'warn');
-check('preA','cable',{system:'66',insType:'橡塑',preA:'999'},false,undefined);
+check('preA','cable',{system:'66',insType:'橡塑',preA:'999'},false,'review');
 check('coil0_0','vcb',{coil0_0:'2'},false,'ok');
 check('coil0_0','vcb',{coil0_0:'2'},true,'warn');
 check('bounceA','vcb',{kv:'12',amps:'630',bounceA:'2.1'},true,'warn');

@@ -12,7 +12,11 @@ function inspect(r) {
   const on = (id) => rows.some((g) => g.id === id),
     n = (id) => numeric(v[id]),
     yes = (id) => filled(v[id]) && v[id].trim() !== '/';
-  function emit(key, text, level = 'review') {
+  const selected = voltageNumber(v.system);
+  const outOfScope = selected>750 || (filled(v.system) && !selected);
+  const u = outOfScope ? null : selected, rated = voltageNumber(v.kv);
+  function emit(key, text, level = 'review', consistency = false) {
+    if (outOfScope && !consistency) return;
     const obj = { key, text, level };
     items.push(obj);
     if (!byKey[key] || level === 'warn') byKey[key] = obj;
@@ -70,13 +74,13 @@ function inspect(r) {
             '相' +
             (key.endsWith('0') ? '试前' : '试后') +
             ' MΩ';
-          if (gb || cast || sf)
+          if (gb || cast || sf || (ct && v.medium==='油浸式'))
             limit(
               key,
               name,
               sf && !gb && key.startsWith('w0') ? 10000 : 1000,
               null,
-              gb ? 'GB 10.0.3（推荐值）' : sf ? 'DL 表12' : ct ? 'DL 表14' : 'DL 表18',
+              gb ? 'GB 10.0.3（推荐值）' : ct && v.medium==='油浸式' ? 'DL 表11' : sf ? 'DL 表12' : ct ? 'DL 表14' : 'DL 表18',
               sf && !gb,
             );
           else emit(key, name + '，需核实绝缘结构及相应条款');
@@ -161,15 +165,172 @@ function inspect(r) {
     });
   if (!gb && on('core') && ['油浸式', 'SF₆'].includes(v.cooltype))
     for (let i = 1; i <= 2; i++) limit('core' + i + '_1', '铁心或夹件接地电流 (mA)', 0, 100, 'DL 表5、表7');
-  const u = n('system'),
-    rated = n('kv');
+  // Consistency checks are independent of equipment acceptance limits.
+  const issues = [];
+  function issue(key, text, level = 'review') {
+    if (outOfScope && key!=='system') return;
+    emit(key, text, level, true);
+    issues.push(text);
+  }
+  // Never substitute the system class for the nameplate rating or test voltage.
+  const voltageNotes = [];
+  const note = s=>voltageNotes.push(s);
+  if (outOfScope) {
+    const msg='系统电压无效或超出两份标准的 750 kV 交流适用范围，请另行核对依据。';
+    issue('system',msg,'warn');
+    note(msg);
+  }
+  if (k==='tr' && on('dc')) note('绕组直阻的相间差按容量及绕组接法核对，不能仅凭电压等级选限值。');
+  const isSwitch=['vcb','iso','sf','load','rmu','gis','box'].includes(k);
+  const switchPair={3:3.6,6:7.2,10:12,20:24,35:40.5,66:72.5,110:126,220:252,330:363,500:550,750:800}[u];
+  if (isSwitch && switchPair) {
+    note('系统 '+u+' kV，常见设备额定电压 '+switchPair+' kV。核查以实际铭牌为准。');
+    if(rated && rated!==switchPair)issue('kv','系统 '+u+' kV 与铭牌 '+rated+' kV 不属于常见配对，请核实设备及安装位置。');
+  }
+  if (k==='moa' && gb && on('ir')) {
+    note(u ? 'GB 50150 第 20.0.3 条 · '+u+' kV 本体绝缘 ≥'+(u<1?2:u<=35?1000:2500)+' MΩ，兆欧表 '+(u<1?500:u<=35?2500:5000)+' V。'
+      : '请填系统电压等级，才能选择避雷器本体绝缘下限。');
+  }
+  if (gb && on('rod') && ['iso','load'].includes(k)) {
+    const band = [[3.6,12,1200],[24,40.5,3000],[72.5,252,6000],[363,800,10000]]
+      .find(([a,b])=>rated>=a && rated<=b);
+    note(band ? 'GB 50150 表 14.0.2 · 额定 '+rated+' kV，有机传动杆常温绝缘 ≥'+band[2]+' MΩ。'
+      : 'GB 50150 表 14.0.2 需填写表内的设备额定电压，不能用系统电压代替。');
+    for(const c of ABC) if(yes('rod'+c)){
+      if (band) limit('rod'+c,c+'相 有机传动杆常温绝缘 (MΩ)',band[2],null,'GB 表14.0.2，额定 '+rated+' kV');
+      else issue('rod'+c,c+'相 传动杆缺少表内额定电压，请复核 GB 表14.0.2。');
+    }
+  }
+  if (gb && k==='vcb' && on('timing')) {
+    note('GB 50150 第 11.0.5 条 · 按额定电压核查合闸弹跳。40.5 kV 以下 ≤2 ms，40.5 kV 及以上 ≤3 ms。10 kV 大电流例外需核实产品文件。');
+  }
+  if (['ct','pt'].includes(k) && on('loss') && gb) {
+    const oil = k==='ct' ? v.medium==='油浸式' : v.ptMedium==='电磁式（油浸）';
+    const band=[[35,35,2.5,3],[66,110,.8,2.5],[220,220,.6,2.5],[330,750,.5,null]]
+      .find(([lo,hi])=>rated>=lo && rated<=hi);
+    const max=oil && band?.[k==='ct'?2:3];
+    const applies=max && n('lossTemp')===20 && n('lossVoltage')===10;
+    const ref='GB 表10.0.4，油浸式'+(k==='ct'?'电流互感器绕组':'电压互感器整体');
+    note(applies ? ref+'，额定 '+rated+' kV，20℃、10 kV 测量时 tanδ ≤'+max+'%。'
+      : 'GB 表10.0.4 · 核对油浸结构、额定电压、20℃及 10 kV 测量条件。未满足时不套用表值。');
+    for(const c of ABC) if(yes('tan'+c)){
+      if(applies)limit('tan'+c,c+'相 tanδ (%)',0,max,ref+'，额定 '+rated+' kV');
+      else issue('tan'+c,c+'相 介损测量条件不全或超出已核对范围，需人工复核 GB 表10.0.4。');
+    }
+  }
+  if (k==='tr' && on('absorb') && v.cooltype==='油浸式') {
+    const ref=gb?'GB 8.0.10':'DL 表5 第7项';
+    const kva=n('kva');
+    const enabled=u>=35 && kva>=4000;
+    const pi=u>=220 || kva>=120000;
+    note(ref+' · 吸收比按 ≥35 kV 且 ≥4000 kVA 核对，极化指数按 ≥220 kV 或 ≥120 MVA 核对。仅自动比较油温 20℃ 的读数，仍须与出厂值对照。');
+    for(const [name,r15,r60,r600,ar,pol] of rows.find(g=>g.id==='absorb').rows){
+      if (![r15,r60,r600].some(yes)) continue;
+      if (!u || !(kva>0)) {issue(r60,name+' 请补全高压侧等级和容量。');continue;}
+      for (const [enabledHere,den,num,key,label,bound,exception] of [
+        [enabled,r15,r60,ar,'吸收比',1.3,3000],[pi,r60,r600,pol,'极化指数',1.5,10000]
+      ]) {
+        if (!enabledHere) continue;
+        if (n('absTemp')!==20 || !(n(r60)>0)) {issue(r60,name+' '+label+' 需核实油温、R60 和折算条件 · '+ref);continue;}
+        if(n(r60)>exception){emit(r60,name+' R60(20℃) >'+exception+' MΩ，'+label+'可不作考核 · '+ref);continue;}
+        if(!(n(den)>0 && n(num)>0)){issue(num,name+' 缺少计算'+label+'的有效读数 · '+ref);continue;}
+        emit(key,name+' '+label+' '+trimNum(n(num)/n(den),6)+'，要求 ≥'+bound+' · '+ref,n(num)/n(den)<bound?'warn':'ok');
+      }
+    }
+  }
+  if (['tr','oilTest'].includes(k) && (on('oilBreak') || on('oilLab') || on('oilGas'))) {
+    const running=v.oilStage==='变压器运行油', before=v.oilStage==='变压器投运前油';
+    const valid=(k==='oilTest'||v.cooltype==='油浸式') && (gb?before:running||before);
+    const idx = [[0,35],[66,220],[330,330],[500,500],[750,750]]
+      .findIndex(([lo,hi])=>u!==null && u>=lo && u<=hi);
+    const breakdown=valid && idx>=0 ? (gb?[35,40,50,60,70]:running?[35,40,50,55,65]:[40,45,55,65,70])[idx] : null;
+    const water=valid && u ? (u<=110 ? (running?35:20) : u===220 ? (running?25:15) :
+      u>=330 && u<=750 ? (running?15:10) : null) : null;
+    const ref=(gb?'GB 表19.0.1':'DL 表48')+' · '+(v.oilStage||'油样状态未填')+' · '+voltageText(r);
+    if (on('oilBreak')) {
+      const electrode=v.oilElectrode==='GB/T 507 平板电极' || (!gb && v.oilElectrode==='GB/T 507 其他电极');
+      const applicable=breakdown && electrode;
+      note(applicable ? ref+'，六次击穿电压算术均值 ≥'+breakdown+' kV。'
+        : '击穿电压请核对所属设备等级、变压器油状态及 GB/T 507 试验电极。GB 表19.0.1 仅按投运前平板电极比较。');
+      for(const [label,...keys] of rows.find(g=>g.id==='oilBreak').rows) {
+        const values=keys.slice(0,6).map(n);
+        if (!keys.slice(0,6).some(yes))continue;
+        if (!applicable)issue(keys[6],label+' 未匹配击穿电压判据，请核对电压、油样和电极。');
+        else if (values.every(x=>x>0)) {
+          const mean=values.reduce((a,b)=>a+b,0)/6;
+          emit(keys[6],label+' 击穿均值 '+trimNum(mean,6)+' kV，要求 ≥'+breakdown+' kV · '+ref,mean+1e-10<breakdown?'warn':'ok');
+        }
+      }
+    }
+    if (on('oilLab')) {
+      const key='x_oilLab_1_0';
+      note(water ? ref+'，水分 ≤'+water+' mg/L。':'水分需核对油样状态和所属设备等级，不能跨电压档套用。');
+      if (yes(key)) {
+        if(water)limit(key,'变压器油水分 (mg/L)',0,water,ref);
+        else issue(key,'油样状态或电压等级未匹配水分判据。');
+      }
+    }
+    if (on('oilGas') && !gb && running && valid && u>=35 && u<=750 && (u<=220 || u>=330)) {
+      const key='x_oilGas_0_4', max=u<=220?5:1;
+      note('DL 表5 第2项 · 运行中变压器本体油乙炔超过 '+max+' μL/L 应引起注意，需结合历次数据和产气速率分析。');
+      if(yes(key))limit(key,'本体油乙炔 (μL/L)',0,max,'DL 表5 注意值，'+voltageText(r));
+    }
+  }
+  if(k==='cable' && ['橡塑','挤包橡塑'].includes(v.insType)) {
+    const rating=String(v.rating||'').normalize('NFKC').replace(/\s/g,'').replace(/kV$/i,'').match(/^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/);
+    const U0=Number(rating?.[1]), U=Number(rating?.[2]);
+    // Only evaluate recognized nameplate pairs. A plausible-looking ratio is not enough.
+    const supported=['0.6/1','1.8/3','3.6/6','6/6','6/10','8.7/10','8.7/15','12/20','18/20','18/30',
+      '21/35','26/35','36/66','64/110','127/220','190/330','290/500'];
+    const match=rating && U===u && supported.includes(U0+'/'+U);
+    if (rating && u && U!==u) issue('rating','电缆铭牌 U 为 '+U+' kV，系统为 '+u+' kV，请核实适用档位。');
+    if (!gb && on('main')) {
+      if (u && u<=35) note('DL 表42 · 35 kV 及以下橡塑电缆，主绝缘一般不小于 1000 MΩ。');
+      else if (u>=66) note('DL 表43 · 66 kV 及以上挤包绝缘电缆需与上次比较，未套用 1000 MΩ。');
+      else note('请核对系统电压等级及绝缘类型，未匹配电缆主绝缘判据。');
+      for(const c of ABC)for(const prefix of ['pre','post']) {
+        const key=prefix+c;
+        if(!yes(key))continue;
+        if(u && u<=35)limit(key,c+'相 主绝缘 (MΩ)',1000,null,'DL 表42，一般值，'+voltageText(r));
+        else if(u>=66)emit(key,c+'相 主绝缘按 DL 表43 与上次比较，需确认挤包绝缘及变化情况。');
+        else issue(key,c+'相 主绝缘请核对系统电压和适用表。');
+      }
+    }
+    if(on('ac')) {
+      // Compare recorded values only. Do not fill in any test settings.
+      const low=U<=30 && U0<=18;
+      const pair=U0+'/'+U;
+      const multiple= !match ? [] : gb ?
+        (low || ['21/35','26/35','36/66','64/110'].includes(pair) ? [2] :
+          ({'127/220':[1.7,1.4],'190/330':[1.7,1.3],'290/500':[1.7,1.1]}[pair]||[])) :
+        u<=35 ? [1.7] : v.insType!=='挤包橡塑' ? [] : [66,110].includes(u) ? [1.6] : [220,330,500].includes(u) ? [1.36] : [];
+      const duration=gb && low?[15,60]:[60];
+      const ref=gb?'GB 表17.0.5':u<=35?'DL 表42':'DL 表43';
+      const values=multiple.map(m=>+trimNum(m*U0,8));
+      note(values.length ? ref+' · 交流耐压记录对照 '+pair+' kV，'+multiple.join(' 或 ')+' 倍 U₀，'+duration.join(' 或 ')+' min，20～300 Hz。仅复核记录，具体方案需另行确认。'
+        : '核实电缆 U₀/U 与系统电压。66 kV 及以上预试须确认挤包橡塑结构。未匹配时请人工复核。');
+      for (const c of ABC) {
+        if(!['volt','time','freq'].some(p=>yes(p+c)))continue;
+        if(!values.length){issue('volt'+c,c+'相 交流耐压未匹配 U₀/U、系统等级及标准条款。');continue;}
+        for (const [p,name,allowed,unit] of [['volt','电压',values,'kV'],['time','时间',duration,'min']]){
+          const val=n(p+c);
+          const same=val!==null && allowed.some(a=>Math.abs(a-val)<1e-8);
+          const message=c+'相 '+name+' '+(v[p+c]||'未填')+'，表列 '+allowed.join(' 或 ')+' '+unit+' · '+ref;
+          if(same)emit(p+c,message,'ok');
+          else issue(p+c,message+'，核对试验方案。');
+        }
+        if(yes('freq'+c))limit('freq'+c,c+'相 频率 (Hz)',20,300,ref);
+        else issue('freq'+c,c+'相 未记录频率，请核对 '+ref+' 的适用范围。');
+      }
+    }
+  }
   for (const c of ABC) {
     const check = (prefix, name, ...rest) => limit(prefix + c, c + '相 ' + name, ...rest);
     if (on('ir')) {
       if (n('irMin' + c) > 0) check('body', '本体 (MΩ)', n('irMin' + c), null, '厂家下限');
       if (gb) {
-        if (u > 0) check('body', '本体 (MΩ)', u < 1 ? 2 : u <= 35 ? 1000 : 2500, null, 'GB 20.0.3');
-        else if (yes('body' + c)) emit('system', '缺少系统电压，无法选择本体绝缘下限');
+        if (u > 0) check('body', '本体 (MΩ)', u < 1 ? 2 : u <= 35 ? 1000 : 2500, null, 'GB 20.0.3，'+voltageText(r));
+        else if (yes('body' + c)) issue('body'+c, c+'相 缺少系统电压，无法选择本体绝缘下限');
         check('base', '基座 (MΩ)', 5, null, 'GB 20.0.3');
       } else if (yes('body' + c) || yes('base' + c))
         emit('body' + c, c + '相 本体及底座绝缘需核对现场规定，DL 表51 未统一给出下限');
@@ -195,7 +356,7 @@ function inspect(r) {
       if (yes('leak' + c) && app) {
         if (i !== null && i < 0) emit('leak' + c, c + '相 请核对泄漏电流符号', 'warn');
         else if (gb && u > 0) check('leak', '泄漏 (μA)', 0, u === 750 ? 65 : 50, src + '，同时核实产品条件');
-        else if (gb) emit('system', '缺少系统电压，请核对 750 kV 例外');
+        else if (gb) issue('leak'+c, c+'相 缺少系统电压，请核对 750 kV 例外');
         else {
           const pass = i !== null && i >= 0 && (i <= 50 || (b > 0 && Math.abs(pct(i, b)) <= 30 + 1e-9));
           emit(
@@ -220,32 +381,22 @@ function inspect(r) {
     }
     if (on('loop')) {
       if (n('max' + c) > 0) check('loop', '回路电阻 (μΩ)', 0, n('max' + c), '厂家上限');
-      if (k === 'vcb') {
-        check('current', '试验电流 (A)', 100, null, gb ? 'GB 11.0.3' : 'DL 表26');
+      if (k === 'vcb' || (!gb && k==='sf')) {
+        const source=gb ? 'GB 11.0.3' : k==='sf' ? 'DL 表24' : 'DL 表26';
+        check('current', '试验电流 (A)', 100, null, source);
         if (!gb && n('factory' + c) > 0)
-          check('loop', '回路电阻 (μΩ)', 0, +trimNum(n('factory' + c) * 1.1, 8), 'DL 表26，另核实厂家要求');
+          check('loop', '回路电阻 (μΩ)', 0, +trimNum(n('factory' + c) * 1.1, 8), source+'，另核实厂家要求');
       }
     }
     if (on('timing')) {
       if (n('limitBounce' + c) > 0) check('bounce', '弹跳 (ms)', 0, n('limitBounce' + c), '厂家上限');
       if (k === 'vcb' && gb && yes('bounce' + c)) {
-        if (!(rated > 0) || (rated < 40.5 && (!(n('amps') > 0) || n('amps') >= 3000)))
+        if (!(rated > 0) || ((u===10 || (!u && rated<=12)) && (!(n('amps') > 0) || n('amps') >= 3000)))
           emit('bounce' + c, c + '相 请核实电压、电流及 10 kV 大电流例外 · GB 11.0.5');
         else check('bounce', '弹跳 (ms)', 0, rated < 40.5 ? 2 : 3, 'GB 11.0.5');
       }
     }
-    if (on('rod') && gb && ['iso', 'load'].includes(k)) {
-      const min = [
-        [3.6, 12, 1200],
-        [24, 40.5, 3000],
-        [72.5, 252, 6000],
-        [363, 800, 10000],
-      ].find(([a, b]) => rated >= a && rated <= b)?.[2];
-      if (min) check('rod', '有机传动杆 (MΩ)', min, null, 'GB 表14.0.2');
-    }
-    if (k === 'cable' && v.insType === '橡塑') {
-      if (!gb && u > 0 && u <= 35 && on('main'))
-        for (const s of ['pre', 'post']) check(s, '主绝缘 (MΩ)', 1000, null, 'DL 表42，一般值');
+    if (k === 'cable' && ['橡塑','挤包橡塑'].includes(v.insType)) {
       if (on('sheath') && (gb || (u > 0 && u <= 35)))
         for (const key of gb ? ['sheath', 'liner'] : ['sheath'])
           check(key, '护层 (MΩ/km)', 0.5, null, gb ? 'GB 17.0.3' : 'DL 表42');
@@ -291,12 +442,6 @@ function inspect(r) {
     }
   }
   extendCalc(rows, v, calc, emit, limit);
-  // Consistency checks are independent of equipment acceptance limits.
-  const issues = [];
-  function issue(key, text, level = 'review') {
-    emit(key, text, level);
-    issues.push(text);
-  }
   if (k === 'tr' && v.cooltype === '干式' &&
       rows.some(g => ['oilBreak','oilLab','oilGas','gasOther'].includes(g.id) && g.rows.some(row => hasRow(v,row))))
     issue('cooltype','干式变压器有油样数据，请核对取样设备或另建油样记录。','warn');
@@ -345,5 +490,6 @@ function inspect(r) {
   }
   for (const t of r.tools)
     if (t.due && v.date && t.due < v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');
-  return { calc, items, byKey, issues, warnings: items.filter((o) => o.level === 'warn') };
+  if(outOfScope) voltageNotes.length=1;
+  return { calc, items, byKey, issues, voltageNotes, warnings: items.filter((o) => o.level === 'warn') };
 }

@@ -11,6 +11,7 @@ function fixedReason(r) {
     form = forms[k];
   if (v.layout === '金华组合版') return '手动选择';
   if (!form) return '按所选设备组合';
+  if (k==='box' && voltageNumber(v.system)!==35) return '长兴开关底版仅限已确认的 35 kV 设备';
   if (v.nature !== '预防性试验') return '试验依据发生变化';
   const base = defaultGroups[k].split(' ');
   if (base.some((id) => !r.on.includes(id)) || r.on.some((id) => !base.includes(id))) return '试验项目已调整';
@@ -21,6 +22,7 @@ function fixedReason(r) {
     return '绕组配置已调整';
   if (toolsUsed(r).length !== 1) return '原版需要一行试验设备';
   const allowed = new Set(form.flatMap(([fields]) => Object.keys(fields)));
+  allowed.add('system');
   if (
     [...plate(r), 'last', 'cycle', 'weather', 'code', 'basis', 'note', 'tester', 'review', 'reviewDate'].some(
       (key) => filled(v[key]) && !allowed.has(key) && !['medium', 'ptMedium', 'megger'].includes(key),
@@ -88,6 +90,8 @@ function textBox(c, x, y, w, h, s, size = 10.5, align = 'center', bold = false, 
 async function fixedPages(r, push) {
   const { v } = recordView(r), k = r.type;
   const fields = { ...v, ...toolsUsed(r)[0], std: std(v), climate: climate(v), maker2: v.maker };
+  if(voltageText(r) && k!=='box' && !String(v.location||'').toLowerCase().replace(/\s/g,'').startsWith(voltageText(r).replace(' ','').toLowerCase()))
+    fields.location=[voltageText(r),v.location].filter(filled).join(' ');
   for (const key of ['date', 'due', 'reviewDate']) fields[key] = fields[key]?.replaceAll('-', '.');
   for (const [map, bg] of forms[k]) {
     const im = new Image();
@@ -139,7 +143,7 @@ function series(r) {
   }
   pairs(
     '设备参数',
-    plate(r).filter(a => k !== 'tr' || !['tap','tempP','tempF'].includes(a))
+    plate(r).filter(a=>a!=='system').filter(a => k !== 'tr' || !['tap','tempP','tempF'].includes(a))
       .map(a => [labels[a], v[a]]),
   );
   if (['ct', 'pt'].includes(k)) {
@@ -297,7 +301,7 @@ async function dynamicPages(r, push, custom, headingTitle = '分项报告目录'
     y += 37;
     if (!custom) {
       for (const [a, b] of [
-        ['场站名称：' + (v.unit || ''), '试验性质：' + v.nature],
+        ['场站名称：' + (v.unit || ''), '试验性质：' + v.nature + (voltageText(r)?'　等级：'+voltageText(r):'')],
         ['设备名称：' + (v.location || ''), '系统编号：' + (v.code || '/')],
       ]) {
         textBox(c, x, y, 281, 20, a, 10.5, 'left', false, false);
@@ -465,9 +469,10 @@ function ledgerIssues(rs) {
 }
 function directorySections(rs,spans){
   const showCode=rs.some(r=>filled(r.v.code));
-  return [{name:'分项试验报告',heads:['序号','设备类型','安装部位',...(showCode?['编号']:[]),'试验日期','结论','页码'],
-    widths:showCode?[32,94,115,58,68,52,48]:[35,95,145,76,61,55],
-    rows:rs.map((r,i)=>[i+1,kinds[r.type],r.v.location,...(showCode?[r.v.code]:[]),r.v.date,r.v.verdict||'待复核',spans[i]])}];
+  const levels=rs.some(r=>voltageText(r));
+  return [{name:'分项试验报告',heads:['序号','设备类型',...(levels?['等级 (kV)']:[]),'安装部位',...(showCode?['编号']:[]),'试验日期','结论','页码'],
+    widths:levels?[30,86,49,showCode?99:149,...(showCode?[50]:[]),63,46,44]:showCode?[32,94,115,58,68,52,48]:[35,95,145,76,61,55],
+    rows:rs.map((r,i)=>[i+1,kinds[r.type],...(levels?[voltageNumber(r.v.system)??'—']:[]),r.v.location,...(showCode?[r.v.code]:[]),r.v.date,r.v.verdict||'待复核',spans[i]])}];
 }
 // Plan physical pages before printing the directory. The fixed backgrounds remain unchanged.
 async function bookPlan(rs,meta){

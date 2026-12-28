@@ -1072,3 +1072,8 @@ hr {
 #paperCount label { flex:1; }
 #paperCount button { padding:6px; margin-bottom:4px; }
 #directionLabel[hidden] { display:none; }
+.voltageField { margin:14px 0; }
+.levelChoices { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin:8px 0; }
+.levelChoices button { border:1px solid var(--line); border-radius:12px; min-height:42px; padding:5px 0; font-size:14px; white-space:nowrap; }
+.levelChoices button[aria-pressed=true] { border-color:var(--blue); background:var(--tint); color:var(--blue); font-weight:600; }
+.voltageField small {color:var(--soft)}

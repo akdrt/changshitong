@@ -83,6 +83,7 @@ const specialist = {
   earthSoil: ['土壤电阻率及接地极', 'host soil weather testMethod', 'soilRun rodRun'],
 };
 const templateAliases = {
+  box: '10kV 35kV 开关 触头盒',
   tr: '主变 箱变 干式 油浸式 站用变 变比 直阻',
   ct: 'TA 电流互感器',
   pt: 'TV VT 电压互感器',

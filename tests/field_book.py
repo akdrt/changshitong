@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,os,json
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.7.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.8.html')
 cases=[r for file in ('test.json','Examples.json') for r in json.loads((out/file).read_text())['records']]
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
@@ -36,6 +36,16 @@ with sync_playwright() as p:
    rs.splice(4,0,main);
    const codes=['CT-01','BT-01','MOA-01','CBL-01','T-01','OIL-01','RMU-01','ACB-01','CVT-01','PR-01','QF-01','PV-01','IR-01','DC-01'];
    rs.forEach((r,i)=>{r.v.unit='示例光伏电站';r.v.code=codes[i]});
+   const classes=['35','35','35','35','110','110','35','0.4','110','35','110','','',''];
+   rs.forEach((r,i)=>{if(classes[i])r.v.system=classes[i]});
+   Object.assign(rs[5].v,{oilStage:'变压器运行油',oilElectrode:'GB/T 507 平板电极'});
+   const backup=fresh('cable');
+   backup.on=['main','phase'];
+   Object.assign(backup.v,{code:'CBL-02',unit:'示例光伏电站',location:'站用备用电缆',system:'10',
+     date:'2026-04-21',tester:'示例',rating:'8.7/10',size:'3×95',model:'YJY22',len:'120',insType:'橡塑',
+     temp:'23',rh:'55',ends:'站用备用进线至站用变',preA:'6800',preB:'7100',preC:'6950',
+     startA:'A',startB:'B',startC:'C',finishA:'A',finishB:'B',finishC:'C',matchA:'一致',matchB:'一致',matchC:'一致'});
+   backup.tools=cable.tools;rs.push(backup);
    if(ledgerIssues(rs).length)throw Error('台账冲突');
    if(rs.some(r=>inspect(r).issues.length))throw Error(JSON.stringify(rs.map(r=>inspect(r).issues)));
 
@@ -43,7 +53,7 @@ with sync_playwright() as p:
    db.meta={title:'示例光伏电站电气设备预防性试验报告',number:'DEMO-2026-01',project:'DEMO-PV',place:'示例光伏电站升压站及光伏区',
      org:'排版演示 · 全部数据为模拟值',date:'2026-04-22',keys:'预防性试验、模拟记录',
      topology:'光伏组串 → 汇流箱 → 逆变器 → 1号箱变（0.8/35 kV）\\n35 kV 集电一线 → 1号主变（35/110 kV）→ 110 kV 并网断路器',
-     summary:'本册包含十四份设备与专项记录。所有试验数据均为模拟值，未签审，仅供核对软件录入和分页效果。'};
+     summary:'本册包含十五份模拟记录，含独立 10 kV 站用备用进线，未经签审。'};
    save();page();
  }""",cases)
  with page.expect_download() as f:ev('exportBackup()')
@@ -51,7 +61,7 @@ with sync_playwright() as p:
  ev('db.records=[];db.meta={};save();page()')
  with page.expect_file_chooser() as f:ev('importBackup()')
  f.value.set_files(str(out/'Station-Demo.json'))
- page.wait_for_function('db.records.length===14')
+ page.wait_for_function('db.records.length===15')
  plan=ev("bookPlan(db.records,db.meta)")
  assert not plan['parts'][0]['fixed']
  assert ev('''async()=>{const r=structuredClone(db.records[0]);delete r.v.code;r.v.layout='长兴原版';
@@ -84,6 +94,11 @@ with sync_playwright() as p:
  assert all(s in texts[14] for s in ('SF₆','直阻 (Ω)','分闸Ⅱ','回路电阻','μΩ'))
  assert '6742.5' in texts[15] and texts[15].count('支路 3')==2
  assert all(s in texts[17] for s in ('110','96','80','放出占比','停止原因','不作容量鉴定'))
+ for j in (0,1,2,3,4,5,6,7,8,9,10,14):
+  level=records[j]['v']['system']
+  assert '等级：'+level+' kV' in texts[int(plan['spans'][j].split('–')[0])-1]
+ assert '等级 (kV)' in texts[plan['front']]
+ assert '8.7/10' in texts[-1] and '26/35' in texts[7]
  assert not errors,errors
- print('PASS 14 records, JSON reimport, fixed CT pages and complete PDF',len(pdf),plan['spans'])
+ print('PASS 15 records, JSON reimport, fixed CT pages and complete PDF',len(pdf),plan['spans'])
  b.close()
