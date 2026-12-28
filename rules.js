@@ -283,6 +283,13 @@ function inspect(r) {
         if (/^(不合格|未通过|不通过|异常|否|不正常|击穿|不一致)$/.test(v[a]?.trim()))
           emit(a, name + ' · ' + v[a], 'warn');
     }
+  if (on('meterLog')) {
+    for (const [name, , , value, , , state] of rows.find(g => g.id === 'meterLog').rows) {
+      if (v[state] && v[state] !== 'NORMAL')
+        emit(state, name + ' 仪器状态 ' + v[state] + '，请复测或核实量程。', 'warn');
+      else if (yes(value) && !yes(state)) emit(value, name + ' 未记录仪器状态，请复核。');
+    }
+  }
   extendCalc(rows, v, calc, emit, limit);
   for (const t of r.tools)
     if (t.due && v.date && t.due < v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');

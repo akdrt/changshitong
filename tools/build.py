@@ -27,4 +27,4 @@ def inline(m):
 html=re.sub(r'<script src="(.*?)"></script>',inline,html)
 notes=Path('NOTICE.txt').read_text().replace('--','—')
 html=html.replace('</body>','<!--'+notes+'--></body>')
-(dst/'FieldTest-2.3.html').write_text(html)
+(dst/'FieldTest-2.4.html').write_text(html)

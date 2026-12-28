@@ -12,9 +12,10 @@ const familyOf = {
   distribution: 'cable lvCable rmu acb lvBoard rcd fuse box care ground',
   protection: 'relay feeder differential battery charger ups',
   generation: 'pv combiner inv storage wind motor gen svg',
-  diagnostic: 'oilTest sfTest thermal pdSurvey earthSoil other',
+  diagnostic: 'oilTest sfTest thermal pdSurvey earthSoil instrument other',
 };
 const specialist = {
+  instrument: ['仪器原始数据', 'host sourceFile sourceSheet model maker serial', 'meterLog'],
   rcd: [
     '剩余电流保护器',
     'model maker serial made voltsLV amps poles tripType residual',
@@ -119,6 +120,8 @@ Object.assign(labels, {
   supply: '辅助 / 输入电源',
   busType: '母排规格',
   parallel: '并联回路标识',
+  sourceFile: '来源文件',
+  sourceSheet: '工作表',
   sampleNo: '油样编号',
   sampling: '取样部位',
   sampleTime: '取样时间',
@@ -288,6 +291,15 @@ function extensionGroups(r, out) {
   const many = (label, n = 6) => range(n).map((i) => label + i);
   const tri = (id, title, pos, hint) => add(id, title, '试验项目|A 相|B 相|C 相', pos, hint);
   const check = (id, title, pos) => add(id, title, '检查项目|结果|备注', pos);
+  if (k === 'instrument') {
+    const points = id => many('#', Math.max(1, Math.min(300, Math.floor(+v['count_' + id]) || 10)));
+    add('meterLog', '万用表主读数', '序号|采集时间|功能|读数|单位|显示值|状态', points('meterLog'),
+        '保留主读数与单位，超量程不作零值处理。核对时间、量程及测点。');
+    add('batteryLog', '电池电压与内阻', '序号|测量时间|模块地址|电压 (V)|内阻 (mΩ)|备注', points('batteryLog'),
+        '按原文件顺序记录，序号不代表现场电池编号。');
+    add('impedanceLog', '电池阻抗扫频', '序号|频率 (Hz)|R (Ω)|X (Ω)|电压 (V)|温度 (℃)|量程 (Ω)', points('impedanceLog'),
+        '同一电池可对应多个频率，按原顺序记录。');
+  }
   const phasePairs = 'A–地|B–地|C–地|A–B|B–C|C–A';
   const fourWire = 'A–PE|B–PE|C–PE|N–PE|A–N|B–N|C–N|A–B|B–C|C–A';
   const sides = () => parts(v).slice(1);

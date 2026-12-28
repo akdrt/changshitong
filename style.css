@@ -1006,3 +1006,37 @@ hr {
   #padStatus { min-height: 28px; padding: 4px 1px; }
   .keyGrid button { min-height: 45px; height: 45px; }
 }
+.importLauncher {
+  width: 100%;
+  justify-content: flex-start;
+  margin-top: 14px;
+  text-align: left;
+  background: #fff;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+.importLauncher span { flex: 1; }
+.importLauncher small { display: block; color: var(--soft); font-weight: 400; }
+.filePanel { width: min(850px,96%); overflow-wrap: anywhere; }
+.filePanel .primary:disabled { background: #e1e7ed; color: #526477; }
+.filePanel .readGrid td { font-size: 14px; min-width: 72px; padding: 8px; border-bottom: 1px solid var(--line); }
+.filePanel .readGrid th { min-width: 72px; }
+.filePanel .readGrid tr th:first-child { min-width: 46px; position: static; }
+.filePanel #fileName { margin: 10px 0; }
+.filePanel .modalfoot { z-index: 4; }
+@media (max-width: 620px) {
+  .filePanel .readGrid table, .filePanel .readGrid tbody { display: block; }
+  .filePanel .readGrid thead { display: none; }
+  .filePanel .readGrid tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 10px;
+    padding: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .filePanel .readGrid tr:nth-child(odd) { background: var(--bg); }
+  .filePanel .readGrid td { min-width: 0; padding: 0; border: 0; }
+  .filePanel .readGrid td::before { content: attr(data-label); display: block; font-size: 12px; color: var(--soft); }
+  .filePanel .readGrid td:empty::after { content: '—'; color: var(--soft); }
+}

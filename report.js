@@ -160,12 +160,20 @@ function series(r) {
     if (!data.length) continue;
     if (g.extended || ['w', 'dc', 'withstand', 'core', 'absorb', 'coil', 'z'].includes(g.id)) {
       const cols = g.heads.map((_, i) => i).filter((i) => !i || data.some((a) => filled(a[i])));
+      const logWidths = {
+        meterLog: [35, 92, 54, 60, 54, 98, 75],
+        batteryLog: [38, 96, 74, 65, 74, 121],
+        impedanceLog: [38, 70, 73, 73, 70, 72, 72],
+      }[g.id];
+      if (g.id === 'meterLog' || g.id === 'batteryLog') {
+        for (const a of data) a[1] = String(a[1] ?? '').replace(/^(\d{4}-\d{2}-\d{2}) /, '$1\n');
+      }
       add(
         g.title,
         cols.map((i) => g.heads[i]),
         data.map((a) => cols.map((i) => a[i])),
         cols.map((i) =>
-          i ? 1 : g.heads[0] === '检查项目' ? 3.4 : Math.min(2.45, cols.length * 0.37 + 0.55),
+          logWidths ? logWidths[i] : i ? 1 : g.heads[0] === '检查项目' ? 3.4 : Math.min(2.45, cols.length * 0.37 + 0.55),
         ),
       );
     } else {

@@ -3,8 +3,8 @@ from pathlib import Path
 import sys,re,json,base64,hashlib
 doc=Path(sys.argv[1]).read_text()
 parts=re.findall(r'<script>\n(.*?)\n</script>',doc,re.S)
-if len(parts) not in (9,10,11) or not parts[2].startswith('const assets='):
- raise ValueError('Expected a FieldTest 2.3 standalone HTML file')
+if len(parts) not in (9,10,11,12) or not parts[2].startswith('const assets='):
+ raise ValueError('Expected a FieldTest 2.4 standalone HTML file')
 assets=json.loads(parts[2].split('=',1)[1][:-1])
 for key in ('dl','gb'):
  raw=base64.b64decode(assets[key],validate=True)

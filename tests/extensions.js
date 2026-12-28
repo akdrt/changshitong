@@ -32,7 +32,7 @@ for(const k of categories){
   assert.equal(active(r).length,r.on.length,k+' '+title);
  }
 }
-assert.equal(fields.size,110);assert.equal(combinations,41);
+assert.equal(fields.size,113);assert.equal(combinations,41);
 function check(type,id,input,output,warn=false){
  const r=fresh(type);r.v.connection='Dyn11n11';r.on=[id];
  const g=active(r)[0],keys=g.rows[0].slice(1);

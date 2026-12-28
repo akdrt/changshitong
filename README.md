@@ -1,8 +1,16 @@
-# 场试通 2.3 轻量版
+# 场试通 2.4 离线版
 
 安卓及单文件 HTML 共用一套离线前端。包名为 `cn.changshitong.fieldbook`，最低系统 Android 8，建议使用更新的 Android System WebView。APK 无联网权限，通过系统相机和文件选择器读写用户选择的文件。浏览器版需使用新版 Chrome 或 Edge，手机文件预览器通常不执行脚本。
 
-## 2.3 版现场录入
+## 2.4 版导入仪器数据
+
+1. **已有试验记录**。在“试验项目”中展开分项，点“导入数据 → 下载空表”。填入实测数据后选择文件和工作表。保留首列测点名及表头单位，行和其余列可以调序，也可省略不填的列。空白保留原值。请先选好绕组、接线和显示的参考列，再下载对应空表。
+2. **仪器日志**。从“记录 → 导入仪器日志”新建待复核记录。支持 [四种公开记录程序的表格格式](REFERENCES.md#24-数据导入参考)。Open289 仅取主读数，XDM0310 保留模块和时间，BT4560 按频率保留阻抗，RC3563 无表头两列必须手选。日志每次最多 300 条。请自行核对仪器、设备、测点对应关系和试验依据。
+3. **核对写入**。预览源行、单位、换算结果和预计异常，勾选核对后才能导入。原读数将被更改时再次确认。自动计算行列无需填写。标准要求的基准值缺失时应补齐，不能据此判为合格。
+
+支持 CSV、TSV、分隔文本和普通 XLSX，文件最大 5 MB，最多 64 列，建议每次不超过 1000 行。文本支持 UTF-8 或 GB18030。工作表应使用可见的纯值单元格，日期时间和带前导零的编号请存为文本。旧版 XLS、公式、宏、隐藏数据和外链请先整理。旧 WebView 无法解压 XLSX 时请另存 CSV。全程离线读取文件，未实现蓝牙或串口采集。导出的原始记录 CSV 用于汇总查看，恢复完整记录请使用 JSON 备份。
+
+## 现场录入
 
 在“试验项目”页按记录勾选出厂值和上次值。旧记录默认显示。取消勾选保留本机数据与 JSON 备份，隐藏对应的测点、参考温度和依赖结果，不再核查这些对比值。实测限值和三相差仍独立核查。长兴固定底版保留表头，隐藏读数的位置按空栏处理。初值、厂家限值、出厂日期和上次试验日期单独保留。若标准要求使用基准值，应另行补齐和审核。
 
@@ -10,7 +18,7 @@
 - 手写纸表可在批量录入时对照照片。单个测点可点“拍照”，拖动框选一行进行离线 OCR，检查原文后分配读数。主要适用清晰的印刷数字，手写准确率未验证。
 - 每行点“快填”可使用大数字键盘。先在“填写栏”选测量项。逐格模式横向连续填，开启“沿同列填写”则纵向连续填。变压器直阻默认沿实测列填写。已隐藏的对比值和自动计算项会跳过。
 - 勾选“复输核对”后，首次输入暂存在弹窗中。请再次查看仪器并独立输入，两次数字、符号及小数位完全一致才保存。重填或关闭弹窗会放弃当前格未保存的内容，之前已保存的值保留。提交后仍需复核相别、单位和仪器状态。
-- 本版移除了语音及麦克风权限。旧版和数字词表实验详见[合成语音测试](tests/speech/README.md)。如需对照旧版源码，请查看 Git 标签 v2.2.0。
+- 2.3 版移除了语音及麦克风权限。旧版和数字词表实验详见[合成语音测试](tests/speech/README.md)。如需对照旧版源码，请查看 Git 标签 v2.2.0。
 
 ## 查找及组合模板
 
@@ -44,9 +52,9 @@ python tools/build.py --reuse
 REUSE_ASSETS=1 bash android/build.sh
 ```
 
-HTML 输出文件为 `dist/FieldTest-2.3.html`。APK 需要 Java、Android 34、Build Tools 34.0.0 和 ECJ 3.37。设置 BUILD_TOOLS 指向含 aapt、core-lambda-stubs.jar 等的工具目录，ANDROID_JAR 和 ECJ 分别指向 android.jar 和编译器 jar。默认路径适配本次开发环境。
+HTML 输出文件为 `dist/FieldTest-2.4.html`。APK 需要 Java、Android 34、Build Tools 34.0.0 和 ECJ 3.37。设置 BUILD_TOOLS 指向含 aapt、core-lambda-stubs.jar 等的工具目录，ANDROID_JAR 和 ECJ 分别指向 android.jar 和编译器 jar。默认路径适配本次开发环境。
 
-默认产物 `dist/unsigned.apk` 不能直接安装。打包前可设置 SIGN_KEY 和 PASS_FILE 指向安全保管的签名密钥及其口令文件，生成并校验 `dist/FieldTest-2.3.apk`。私钥和口令不在源码包内。覆盖升级要使用同一签名，换签前务必先备份记录。
+默认产物 `dist/unsigned.apk` 不能直接安装。打包前可设置 SIGN_KEY 和 PASS_FILE 指向安全保管的签名密钥及其口令文件，生成并校验 `dist/FieldTest-2.4.apk`。私钥和口令不在源码包内。覆盖升级要使用同一签名，换签前务必先备份记录。
 
 ## 从仓库构建与测试
 
@@ -58,8 +66,12 @@ python tools/build.py
 node tests/rules.js
 node tests/extensions.js
 node tests/optional.js
+node tests/readings.js
 node tests/speech/results.js
 python -m http.server 8188 --bind 127.0.0.1 --directory dist
 ```
 
 另开终端运行 `python tests/browser.py` 、`python tests/templates_browser.py` 、`python tests/entry.py` 和 `python tests/keypad.py`，需要 PyMuPDF、Playwright 和 /usr/bin/chromium。浏览器测试使用模拟数据，需要两份标准原件用于对照。可选的 tools/templates.py 依赖 python-docx 和 PyMuPDF，用于从工作区附件重新提取表格，通常无需运行。第三方许可见 NOTICE.txt。
+
+
+运行 `python tests/import_browser.py` 还需要 openpyxl 和 XlsxWriter。脚本自动调用 `tests/import_cases.py` 生成十份模拟文件及说明，检查四种仪器日志、五类设备分项、七张错误表、覆盖确认、自动计算、JSON 回读及 PDF 和 CSV 导出。只生成样表可运行 `python tests/import_cases.py`。测试数据均为模拟值，仅用于核对软件行为。导入演示备份会向本机追加九条记录，请与正式记录分开使用。

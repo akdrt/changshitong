@@ -38,3 +38,15 @@
 |R32|[变电站维护清单](https://github.com/sumant-kumar-eee/substation-maintenance-checklist/blob/8cd32d297935baad54c8f710c0efbeaf6d8bf400/README.md)|维护清单|油箱、蓄电池、互感器拐点、接地和气体露点|油箱、冷却及保护附件、单体浮充及维护、保护绕组拐点及励磁、工作与保护接地、气体质量与微水|
 |R33|[光伏运维手册](https://github.com/joshuahamsa/Photovoltaic-Operations-and-Maintenance/blob/702ccd077ab3fa31899e27f2c8b8d3883532288b/README.md)|运维资料|组串绝缘、I-V 曲线、辐照度及温度|组串巡检与绝缘、组串 I–V 特性、汇流及直流保护|
 |R34|[数据中心调试场景](https://github.com/hardybahroz9-png/datacenter-commissioning-templates/blob/157d08f49c0301140a0a2f069b881c2c8c5e954a/README.md)|场景说明|电源失电时 UPS 切换|供电切换与恢复|
+
+## 2.4 数据导入参考
+
+下列链接固定到查看过的代码版本。仅参照公开记录程序的文件结构和边界情况，用自编数据测试。不同固件、厂商配套软件或其他语言版本可能使用不同格式。未连接实物仪器，未采用这些程序中的判断阈值。
+
+|来源|核对内容|场试通处理|
+|---|---|---|
+|[Open289 日志](https://github.com/FrostFlops/open289/blob/f2b6b8a164aba0e592ad5cbc44b2e83321f72f27/open289/logger.py) 和 [说明](https://github.com/FrostFlops/open289/blob/f2b6b8a164aba0e592ad5cbc44b2e83321f72f27/README.md)|十一列含主副读数和显示字符串|保留当地时间、功能、主读数、单位、显示值、状态。OL 保持空读数并提示核查。不导入副读数、PC 时间戳和属性。|
+|[XDM0310 导出](https://github.com/kbzero888/XDM0310-BLE-Meter/blob/9421ebbb8c46112e1190128e0b216935e2443d98/app/src/main/java/com/xdm0310/meter/MainViewModel.kt#L382-L398) 和 [单位处理](https://github.com/kbzero888/XDM0310-BLE-Meter/blob/9421ebbb8c46112e1190128e0b216935e2443d98/app/src/main/java/com/xdm0310/meter/BleProtocol.kt)|测量时间、模块地址、电压、内阻、备注|按行保留，换算至 V、mΩ。测试带 BOM、引号和逗号的记录。|
+|[BT4560 数据适配器](https://github.com/shiyunliu-battery/Battery-Data-Steward/blob/5bc3a91f7f0125c368c8ded7c740c274d55a49e0/src/battery_data_steward/adapters/hioki.py)|外部记录软件导出的频率、R、X、V、温度、量程六列|各频率独立一行，可留空温度，保留电抗正负号和 Ω 单位。|
+|[RC3563 采集脚本](https://github.com/CalSol/cell-characterization-dashboard/blob/a9ac7d4e5640e3605aa783aca86e495cac6b8249/rc3563reader.py#L121-L140)|无表头，内阻 mΩ 在前、电压 V 在后|需人工指定格式，无法自动确认列顺序和电池编号。|
+|[Papa Parse 测试案例](https://github.com/mholt/PapaParse/blob/c2a4dc1d00b894c362dc4687db11f28a6253df93/tests/test-cases.js)|转义双引号、字段内换行和多种分隔符|用于设计解析测试，应用使用自有解析代码。|

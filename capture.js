@@ -192,13 +192,15 @@ function readingBlock(raw) {
   return block;
 }
 
+const editableRows = g => g.rows.filter(row => row.slice(1).some(key => !key.startsWith('=')));
 function batchEntry(index) {
-  const target = cur, group = active(cur)[index];
+  const target = cur, sourceGroup = active(cur)[index];
+  const group = { ...sourceGroup, rows: editableRows(sourceGroup) };
   const cols = group.heads.map((_, j) => j).filter((j) => j && !group.rows[0][j].startsWith('='));
   const rows = group.rows.map((row) => cols.map((j) => row[j]));
   pop('批量录入', `
     <strong>${esc(group.title)}</strong>
-    <p>可直接在表格里输入，回车跳到下一格。也可点选起始格，再粘贴 Excel 数据。自动计算列已跳过。</p>
+    <p>可直接在表格里输入，回车跳到下一格。也可点选起始格，再粘贴 Excel 数据。自动计算项已跳过。</p>
     <div class="actions">${btn('对照照片', '', 'tint', 'camera')}${btn('从相册选择', '')}</div>
     <div id="paper" hidden><img alt="原始记录对照图"></div>
     <div class="readGrid"><table><thead><tr><th>${esc(group.heads[0])}</th>${cols.map((j) => `<th>${esc(group.heads[j])}</th>`).join('')}</tr></thead>
@@ -289,7 +291,10 @@ function batchEntry(index) {
 // Numeric entry uses the same projected rows as the editable form, so hidden
 // comparisons and derived values cannot become targets when advancing.
 function keypad(groupIndex, startRow) {
-  const target = cur, group = active(target)[groupIndex];
+  const target = cur, allRows = active(target)[groupIndex];
+  const group = { ...allRows, rows: editableRows(allRows) };
+  startRow = group.rows.indexOf(allRows.rows[startRow]);
+  if (startRow < 0) return;
   const columns = group.heads.map((_, j) => j)
     .filter(j => j > 0 && !group.rows[startRow][j].startsWith('='));
   const preferred = group.id === 'dc' ? columns.find(j => group.heads[j].startsWith('实测')) : null;
