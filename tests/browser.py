@@ -2,7 +2,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,hashlib,os
 out=Path('dist')
-url=os.environ.get('APP_URL','http://127.0.0.1:8188/FieldTest-2.6.html')
+url=os.environ.get('APP_URL','http://127.0.0.1:8188/FieldTest-2.7.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')
@@ -13,7 +13,7 @@ with sync_playwright() as p:
  ev=page.evaluate
  page.locator('.device').first.click()
  page.locator('input[data-key=unit]').fill('示例光伏电站')
- page.locator('input[data-key=location]').fill('35kV 备用线开关')
+ page.locator('input[data-key=location]').fill('35 kV 集电一线开关')
  ev("goto(1)")
  doc=fitz.open();pg=doc.new_page(width=560,height=140)
  pg.insert_text((20,50),'型号 LZZBJ9-35D1',fontname='china-s',fontsize=26)
@@ -37,25 +37,26 @@ with sync_playwright() as p:
   }
   for(const c of ABC)a.v['w0'+c+0]='12000';
   const tr=fresh('tr');
-  Object.assign(tr.v,{unit:a.v.unit,location:'1号箱变',date:a.v.date,connection:'Dyn11n11',model:'SCB13-1000/10',cooltype:'干式',kva:'1000',metal:'铜',tempR:'20',tempP:'20',temp:'20',tester:'示例',volts:'10.5±2×2.5%/0.8/0.8kV'});
+  Object.assign(tr.v,{unit:a.v.unit,location:'1号箱变',date:a.v.date,connection:'Dyn11yn11',model:'SCB13-1000/35',cooltype:'干式',kva:'1000',metal:'铜',tempR:'20',tempP:'20',temp:'20',tester:'示例',volts:'35±2×2.5%/0.8/0.8 kV'});
   const rows=groups(tr)[0].rows;
   [6,7,8,15,16,17,18,19,20].forEach(i=>{tr.v[rows[i][3]]=String(i<10?648+i/10:1.35+i/1000);tr.v[rows[i][2]]=i<10?'647':'1.36'});
-  tr.v.withstand0_0='100000';tr.v.core1_0='81000';tr.v.aux0_0='正常';
+  tr.v.withstand0_0='100000';tr.v.withstand1_0='86200';tr.v.withstand2_0='85900';tr.v.core1_0='81000';tr.v.aux0_0='正常';
   const moa=fresh('moa');
-  Object.assign(moa.v,{unit:a.v.unit,date:a.v.date,location:'10kV 并网柜',moatype:'无串联间隙',model:'HY5WZ-17/45',system:'10',megger:'2500',tester:'示例'});
-  for(const c of ABC)for(const [k,v] of Object.entries({body:'23000',base:'22000',u1:'25.4',refU:'25',i0:'5',leak:'6',minU:'24',old:'1',times:'3',new:'4',ok:'正常',no:'01'+c}))moa.v[k+c]=v;
-  moa.tools=[a.tools[0],{tool:'直流高压发生器',spec:'ZGF-120',number:'TEST02',due:'2027-02-01'}];tr.tools=moa.tools.slice(0,1);
+  Object.assign(moa.v,{unit:a.v.unit,date:a.v.date,location:'35 kV 集电一线避雷器',moatype:'无串联间隙',model:'HY5WZ-51/134',system:'35',megger:'2500',tester:'示例'});
+  for(const c of ABC)for(const [k,v] of Object.entries({body:'23000',base:'22000',u1:'75.4',refU:'75',i0:'5',leak:'6',minU:'73',old:'1',times:'3',new:'4',ok:'正常',no:'01'+c}))moa.v[k+c]=v;
+  moa.tools=[a.tools[0],{tool:'直流高压发生器',spec:'ZGF-120',number:'TEST02',due:'2027-02-01'}];moa.tools.push({tool:'放电计数器校验仪',spec:'JC-1',number:'TEST03',due:'2027-04-01'});
+  tr.tools=[a.tools[0],{tool:'绕组直流电阻测试仪',spec:'ZZ-10',number:'TEST04',due:'2027-04-01'}];
   db.records=[a,tr,moa];db.meta={title:'示例光伏电站电气设备预防性试验报告',org:'排版演示 · 全部数据为模拟值',date:'2026-04-18',summary:'仅供检查排版，不作为现场试验依据。'};save()
  }""")
  assert ev("fixedReason(cur)")=='' 
  with page.expect_download(timeout=45000) as download:
   ev("exportPDF(db.records.map(r=>r.id),db.meta)")
  download.value.save_as(out/'Sample.pdf')
- d=fitz.open(out/'Sample.pdf');assert len(d)==8
- assert ev("series(db.records[2]).some(g=>g.rows.some(a=>a.includes('19.05')))")
+ d=fitz.open(out/'Sample.pdf');assert len(d)==ev("bookPlan(db.records,db.meta)")["total"]
+ assert ev("series(db.records[2]).some(g=>g.rows.some(a=>a.includes('56.55')))")
  with page.expect_download() as raw:ev('exportRaw(db.records.map(r=>r.id))')
  csv=raw.value.path().read_text(encoding='utf-8-sig')
- assert '19.05' in csv and '模拟数据' in csv and '12000' in csv
+ assert '56.55' in csv and '模拟数据' in csv and '12000' in csv
  for i,pg in enumerate(d):pg.get_pixmap().save(out/('page%d.png'%i))
  print('Report pages',len(d))
  with page.expect_download() as download:ev("exportBackup()")

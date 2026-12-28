@@ -46,15 +46,19 @@ function readingTokens(text) {
   }
   return values;
 }
+function numericTarget(group, row, index) {
+  return index > 0 && !row[index].startsWith('=') &&
+    !(group.id === 'oilBreak' && index > 6) && !(group.id === 'capacityRun' && index > 3);
+}
 function defaultColumn(group,row,v) {
-  const cols=group.heads.map((_,i)=>i).filter(i=>i && !row[i].startsWith('='));
+  const cols=group.heads.map((_,i)=>i).filter(i=>numericTarget(group,row,i));
   if(group.id==='w')return cols.find(i=>group.heads[i].startsWith('A相前'))||cols[0];
   if(group.id==='withstand')return cols.find(i=>group.heads[i].startsWith('试前'))||cols[0];
   return cols.find(i=>/^实测/.test(group.heads[i])) || cols.find(i=>!filled(v[row[i]])) || cols[0];
 }
 function captureRow(groupIndex, rowIndex) {
   const target=cur, group=active(target)[groupIndex], row=group.rows[rowIndex];
-  const cols=group.heads.map((_,i)=>i).filter(i=>i && !row[i].startsWith('='));
+  const cols=group.heads.map((_,i)=>i).filter(i=>numericTarget(group,row,i));
   if(!cols.length)return;
   const first=defaultColumn(group,row,target.v);
   const start=cols.map(i=>`<option value="${i}">${esc(group.heads[i])}</option>`).join('');
@@ -397,7 +401,7 @@ function keypad(groupIndex, startRow) {
   startRow = group.rows.indexOf(allRows.rows[startRow]);
   if (startRow < 0) return;
   const columns = group.heads.map((_, j) => j)
-    .filter(j => j > 0 && !group.rows[startRow][j].startsWith('='));
+    .filter(j => numericTarget(group,group.rows[startRow],j));
   const preferred = ['dc','acbR','withstand'].includes(group.id);
   // CT/PT screens interleave before/after. For the keypad, visit each three-phase set together.
   if(group.id==='w'){

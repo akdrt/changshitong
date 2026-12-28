@@ -4,7 +4,7 @@ from import_cases import cases,generate
 import fitz,os,json
 generate()
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.6.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.7.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')
@@ -66,7 +66,7 @@ with sync_playwright() as p:
  assert '第1次' in dl.value.path().read_text(encoding='utf-8-sig')
  click('取消')
  load(5);submit()
- assert vals(0)==['41','42','43','44','45','46','43.5'] and vals(1)[6]=='49.5'
+ assert vals(0)==['41','42','43','44','45','46','43.5',''] and vals(1)[6]=='49.5'
  saved()
  ev("create('acb','acbR');goto(2)")
  load(5);rejected();sheet(1)

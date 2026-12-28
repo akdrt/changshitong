@@ -37,7 +37,7 @@ const choices = {
   count: ['1', '2', '3', '4', '5'],
   medium: ['浇注式', '油浸式', 'SF₆', '复合薄膜', '其他'],
   ptMedium: ['电磁式（固态绝缘）', '电磁式（油浸）', '电容式', '其他'],
-  connection: ['Dy11', 'Dyn11', 'Dyn11n11', 'Yyn0', 'YNd11', 'YNyn0d11', 'Yd11', 'Dd0', '其他'],
+  connection: ['Dy11', 'Dyn11', 'Dyn11yn11', 'Dyn11n11', 'Yyn0', 'YNd11', 'YNyn0d11', 'Yd11', 'Dd0', '其他'],
   cooltype: ['干式', '油浸式', 'SF₆', '其他'],
   metal: ['铜', '铝'],
   moatype: ['无串联间隙', '线路带串联间隙', 'GIS 用', '其他'],
@@ -67,7 +67,7 @@ const labels = {
   imp: '短路阻抗 (%)',
   idle: '空载电流 (%)',
   phase: '相别',
-  tap: '高压分接位置（逗号分隔）',
+  tap: '高压可选分接档位（逗号分隔）',
   metal: '绕组材质',
   tempR: '实测绕组温度 (℃)',
   tempF: '出厂参考温度 (℃)',
@@ -194,7 +194,7 @@ function fresh(type) {
     date: localDate(),
     count: type === 'ct' ? '5' : '3',
     tap: 'Ⅰ,Ⅱ,Ⅲ,Ⅳ,Ⅴ',
-    cells: '9',
+    cells: '',
     verdict: '待复核',
   };
   const r = { type, id: uid(), v, extra: [], tools: [{}], on: [] };
@@ -466,13 +466,13 @@ function groups(r) {
       [
         ['minU', '标准 / 产品下限 (kV)'],
         ['refU', v.nature === '交接试验' ? '厂家实测 (kV)' : '初值或技术值 (kV)'],
-        ['u1', 'U₁ₘₐ (kV)'],
+        ['u1', 'U1mA (kV)'],
         ['=dev', '偏差 (%)'],
-        ['=u75', '0.75 U₁ₘₐ (kV)'],
+        ['=u75', '0.75 U1mA (kV)'],
         ['i0', '泄漏电流初值 (μA)'],
-        ['leak', '0.75 U₁ₘₐ 泄漏 (μA)'],
+        ['leak', '0.75 U1mA 泄漏 (μA)'],
         ['=deltaI', '泄漏变化 (%)'],
-        ['u3', 'U₃ₘₐ (kV)'],
+        ['u3', 'U3mA (kV)'],
         ['ripple', '波纹系数 (%)'],
       ],
       '按整支或分节分别建档。参考电压下限由 GB 11032 及产品文件确定。',
@@ -613,7 +613,7 @@ function groups(r) {
       'battery',
       '单体电池检查',
       '电池编号|电压 (V)|内阻 (mΩ)|温度 (℃)',
-      range(Math.min(500, Math.floor(+v.cells) || 0)).map((n) => '#' + n),
+      range(Math.max(1, Math.min(500, Math.floor(+v.cells) || 9))).map((n) => '#' + n),
     );
     grid('monitor', '电池组及监控', '检测位置|电压 (V)|电流 (A)|检查结果', [
       '电池组端',

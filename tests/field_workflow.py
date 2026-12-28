@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import os
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.6.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.7.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':360,'height':760},locale='zh-CN')
@@ -89,7 +89,10 @@ with sync_playwright() as p:
    }
    const saved=JSON.parse(localStorage.getItem(storeKey)).records.find(r=>r.id===cur.id);
    const rows=series(cur).flatMap(g=>g.rows.flat());
-   for(const [key,value] of expected)if(saved.v[key]!==value || !rows.includes(value))throw Error(k+' '+key+' '+value);
+   for(const [key,value] of expected){
+    const ref=k==='tr' && /^[FP]d_/.test(key);
+    if(saved.v[key]!==value || rows.includes(value)===ref)throw Error(k+' '+key+' '+value);
+   }
    groups+=active(cur).length;
   }
   return [sample.length,n,groups]
@@ -110,7 +113,17 @@ with sync_playwright() as p:
  info=ev("""async()=>{
   const plan=await bookPlan(db.records,db.meta);
   const overview=JSON.stringify(plan.overview);
-  if(overview.includes('DL/T596')||!overview.includes('记录程序说明'))throw Error('依据');
+  if(overview.includes('DL/T 596')||!overview.includes('记录程序说明'))throw Error('依据');
+  const continuation=[];
+  await dynamicPages(db.records[0],async canvas=>{
+    const lines=canvas.printedText.map(a=>a.text);
+    if(lines.some(a=>/^#\\d+$/.test(a))){
+      if(!lines.includes('序号') || !lines.includes('读数')) throw Error('跨页缺表头');
+      continuation.push(lines.filter(a=>/^#\\d+$/.test(a)));
+    }
+    canvas.width=1;
+  });
+  if(continuation.length<2 || continuation.flat().some((s,i)=>s!=='#'+(i+1)) || continuation.flat().length!==100)throw Error('跨页行号');
   let physical=0;
   await renderReports(db.records,db.meta,async canvas=>{physical++;canvas.width=1});
   return {physical,total:plan.total,first:plan.spans[0],last:plan.spans.at(-1),pages:plan.directoryCount};

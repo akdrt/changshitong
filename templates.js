@@ -462,9 +462,9 @@ function extensionGroups(r, out) {
     add(
       'oilBreak',
       '绝缘油击穿电压',
-      '油样|第1次 (kV)|第2次 (kV)|第3次 (kV)|第4次 (kV)|第5次 (kV)|第6次 (kV)|计算·均值 (kV)',
+      '油样|第1次 (kV)|第2次 (kV)|第3次 (kV)|第4次 (kV)|第5次 (kV)|第6次 (kV)|计算·均值 (kV)|样品编号',
       many('油样 ', 5),
-      '同一行记录同一样品，六次均有正数读数时计算算术平均值。请核对取样位置和电极间距。',
+      '多份油样请逐行填样品编号。同一行记录同一样品，六次均有正数读数时计算算术平均值。请核对取样位置和电极间距。',
       'oilMean',
     );
     add(
@@ -759,9 +759,9 @@ function extensionGroups(r, out) {
     add(
       'capacityRun',
       '恒流放电容量',
-      '阶段|恒流 (A)|时长 (h)|额定 (Ah)|计算·放出 (Ah)|计算·容量比 (%)',
+      '阶段|恒流 (A)|时长 (h)|额定 (Ah)|计算·放出 (Ah)|计算·放出占比 (%)|终止条件|停止原因',
       '本次|上次',
-      '仅适用于恒流且单一电流值的记录。容量比未经温度、倍率修正，不用于直接判定。',
+      '仅适用于恒流且单一电流值的记录。放出占比为放出电量除以额定容量，未经温度、倍率修正，不作容量鉴定。',
       'capacity',
     );
     if (k === 'battery' || k === 'storage')
@@ -1007,7 +1007,7 @@ function extendCalc(rows, v, calc, emit, limit) {
           }
           break;
         case 'change':
-          if (a[1] > 0 && a[2] !== null) put(3, pct(a[2], a[1]));
+          if (a[1] > 0 && a[2] !== null && (g.id !== 'divider' || a[2] > 0)) put(3, pct(a[2], a[1]));
           break;
         case 'segment':
           if (a[1] > 0) {

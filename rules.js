@@ -291,7 +291,59 @@ function inspect(r) {
     }
   }
   extendCalc(rows, v, calc, emit, limit);
+  // Consistency checks are independent of equipment acceptance limits.
+  const issues = [];
+  function issue(key, text, level = 'review') {
+    emit(key, text, level);
+    issues.push(text);
+  }
+  if (k === 'tr' && v.cooltype === '干式' &&
+      rows.some(g => ['oilBreak','oilLab','oilGas','gasOther'].includes(g.id) && g.rows.some(row => hasRow(v,row))))
+    issue('cooltype','干式变压器有油样数据，请核对取样设备或另建油样记录。','warn');
+  for (const g of rows) {
+    const populated = g.rows.filter(row => row.slice(1).some(key => !key.startsWith('=') && yes(key)));
+    const branch = ['stringTest','pvCurve'].includes(g.id);
+    const cell = ['battery','cellDetail'].includes(g.id);
+    if (branch || cell) {
+      const key = branch ? 'branches' : 'cells', declared = n(key);
+      const pattern = new RegExp('^' + (g.id === 'battery' ? 'battery' : 'x_' + g.id + '_') + '(\\d+)_');
+      if (Object.keys(v).some(a => yes(a) && +(pattern.exec(a)?.[1] ?? -1) >= g.rows.length))
+        issue(key, g.title + '存在超出当前数量的历史读数，已隐藏，请恢复原数量核对。','warn');
+      if (populated.length && (!Number.isInteger(declared) || declared < 1 || declared > (branch ? 48 : 500)))
+        issue(key, g.title + '请核对铭牌数量，当前有记录 ' + populated.length + ' 行。');
+      else if (branch && populated.length && populated.length < declared)
+        issue(key, g.title + '已记录 ' + populated.length + '/' + declared + ' 路，请补齐或在备注说明抽测范围。');
+    }
+    for (const [label,...keys] of populated) {
+      const val = j => n(keys[j]);
+      if (g.id === 'discharge' && ['battery','storage'].includes(k) && yes(keys[3])) {
+        const id = v[keys[3]].trim().replace(/^[#＃]/,'');
+        if (!Number.isInteger(n('cells')) || n('cells') < 1 || n('cells') > 500) {
+          if (!issues.some(s=>s.includes('请填写单体数量'))) issue('cells','请填写单体数量以核对放电记录。');
+        } else if (!/^\d+$/.test(id)) issue(keys[3],label + ' 单体编号非顺序号，请对照台账。');
+        else if (+id < 1 || +id > n('cells'))
+          issue(keys[3],label + ' 最低单体编号 ' + id + ' 超出 1 至 ' + v.cells + '，请核对。','warn');
+      }
+      if (g.formula === 'thermal' && val(2) !== null && val(3) !== null && val(2) < val(3))
+        issue(keys[2],label + ' 热点低于参照点，温差 ' + calc[keys[4]] + ' ℃，请复核部位和负荷。');
+      if (g.formula === 'power' && ((val(2) !== null && val(4) !== null && val(4) > val(2)) || (val(3) !== null && val(5) !== null && val(5) > val(3))))
+        issue(keys[4],label + ' 请核对 Vmp、Imp 与同一工况的 Voc、Isc。');
+      if (g.formula === 'capacity') {
+        if (!yes(keys[5]) || !yes(keys[6])) issue(keys[5],label + ' 请记录放电终止条件与实际停止原因，放出占比不代表容量鉴定。');
+        if (!filled(calc[keys[4]])) issue(keys[0],label + ' 请核对恒流、时长和额定容量，均需为正数。');
+        const rated = v.capacity?.trim().match(/^(\d+(?:\.\d+)?)\s*Ah$/i);
+        if (rated && val(2) > 0 && +rated[1] !== val(2))
+          issue(keys[2],label + ' 额定容量与铭牌不一致，请核对倍率与规格。');
+      }
+      if (g.id === 'oilBreak' && populated.length > 1 && !yes(keys[7]))
+        issue(keys[7],label + ' 请填写对应的样品编号。');
+      if (g.id === 'multiBreak' && n('poleCount') > 0 && keys.some((key,i)=>i>=n('poleCount') && yes(key)))
+        issue(keys[0],label + ' 记录的断口超出铭牌串联断口数。','warn');
+      if (g.id === 'divider' && (yes(keys[1]) || yes(keys[2])) && !(val(1)>0 && val(2)>0))
+        issue(keys[2],label + ' 计算电容变化率需要同一单元的正初值和正实测值。');
+    }
+  }
   for (const t of r.tools)
     if (t.due && v.date && t.due < v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');
-  return { calc, items, byKey, warnings: items.filter((o) => o.level === 'warn') };
+  return { calc, items, byKey, issues, warnings: items.filter((o) => o.level === 'warn') };
 }

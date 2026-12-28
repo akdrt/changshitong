@@ -1,5 +1,5 @@
 'use strict';
-const std = (v) => (v.nature === '交接试验' ? 'GB 50150-2016' : 'DL/T596-2021');
+const std = (v) => (v.nature === '交接试验' ? 'GB 50150-2016' : 'DL/T 596-2021');
 const reportBasis = (r) => (specialist[r.type] ? r.v.basis?.trim() || '待核实' : std(r.v));
 const climate = (v) => [v.temp && v.temp + '℃', v.rh && v.rh + '%'].filter(Boolean).join(' ');
 const titleOf = (r) =>
@@ -41,6 +41,7 @@ function canvasPage() {
   c.fillStyle = '#111';
   c.lineWidth = 0.48;
   c.strokeStyle = '#111';
+  el.printedText = [];
   return c;
 }
 function font(c, size = 10.5, bold = false) {
@@ -49,7 +50,8 @@ function font(c, size = 10.5, bold = false) {
 function lines(c, s, width) {
   let arr = [],
     line = '';
-  for (const char of String(s ?? '')) {
+  const tokens = String(s ?? '').match(/\([^()\n]{1,14}\)|[A-Za-z0-9₀-₉Ωμ℃]+(?:[.\/—-][A-Za-z0-9₀-₉Ωμ℃]+)*|[\s\S]/gu) || [];
+  for (const char of tokens.flatMap(t => c.measureText(t).width > width ? [...t] : [t])) {
     if (char === '\n' || (line && c.measureText(line + char).width > width)) {
       arr.push(line);
       line = char === '\n' ? '' : char;
@@ -72,14 +74,16 @@ function textBox(c, x, y, w, h, s, size = 10.5, align = 'center', bold = false, 
   const dy = Math.min(h / a.length, size * 1.36);
   c.textAlign = align;
   c.textBaseline = 'alphabetic';
-  a.forEach((line, i) =>
-    c.fillText(
-      line,
-      x + (align === 'left' ? 3 : w / 2),
-      y + (h - a.length * dy) / 2 + dy * (i + 0.5) + size * 0.33,
-      w - 2,
-    ),
-  );
+  a.forEach((line, i) => {
+    const px = x + (align === 'left' ? 3 : align === 'right' ? w - 3 : w / 2);
+    const py = y + (h - a.length * dy) / 2 + dy * (i + 0.5) + size * 0.33;
+    c.fillText(line, px, py, w - 2);
+    if (c.canvas.printedText && filled(line)) {
+      const width = Math.min(w - 2,c.measureText(line).width);
+      const left = px - (align === 'left' ? 0 : align === 'right' ? width : width / 2);
+      c.canvas.printedText.push({text:String(line), left, py, width, size});
+    }
+  });
 }
 async function fixedPages(r, push) {
   const { v } = recordView(r), k = r.type;
@@ -113,6 +117,7 @@ async function fixedPages(r, push) {
 }
 function printedGroupTitle(g,cols) {
   const titles=cols.slice(1).map(j=>g.heads[j]);
+  if(g.id==='ringIR' && !titles.some(t=>/试验电压|时间/.test(t)))return '间隔绝缘电阻';
   if(['w','withstand'].includes(g.id) && titles.every(t=>t.includes('MΩ')))
     return g.id==='w'?'绕组绝缘电阻测量':'绕组连同套管的绝缘电阻';
   if(g.id==='absorb' && titles.every(t=>t.includes('MΩ')))return '绕组绝缘电阻测量';
@@ -134,7 +139,8 @@ function series(r) {
   }
   pairs(
     '设备参数',
-    plate(r).map((a) => [a === 'tap' ? '高压分接位置' : labels[a], v[a]]),
+    plate(r).filter(a => k !== 'tr' || !['tap','tempP','tempF'].includes(a))
+      .map(a => [labels[a], v[a]]),
   );
   if (['ct', 'pt'].includes(k)) {
     add(
@@ -158,10 +164,26 @@ function series(r) {
         ? reportBasis(r)
         : std(v) +
           (v.nature === '预防性试验' ? ' 电力设备预防性试验规程' : ' 电气装置安装工程电气设备交接试验标准') +
-          (v.basis ? '，' + v.basis : ''),
+          (v.basis && v.basis.trim() !== std(v) ? '，' + v.basis : ''),
     ],
   ]);
   for (const g of active(r)) {
+    if (g.id === 'dc' && k === 'tr') {
+      // Keep original comparison data available to inspect() and the raw backup only.
+      const readings = [];
+      for (let i=0; i<g.rows.length; i+=3) {
+        const triple = g.rows.slice(i,i+3);
+        const measured = triple.map(row=>v[row.find(key=>key.startsWith('Rd_'))]);
+        if (!measured.some(filled)) continue;
+        const name = triple[0][0].replace(/\s+\S+$/, '').replace(/\s+—$/, '');
+        const cells = triple.flatMap((row,j)=>[row[0].split(' ').pop(), measured[j] || '']);
+        readings.push([name,...cells,calc[triple[0].find(key=>key.startsWith('=Dd_'))] || '']);
+      }
+      const diff = readings.some(row=>filled(row[7]));
+      const heads = ['绕组 / 分接','端子','实测 (mΩ)','端子','实测 (mΩ)','端子','实测 (mΩ)','相间差 (%)'];
+      add(g.title,heads.slice(0,diff?8:7),readings.map(row=>row.slice(0,diff?8:7)),[96,40,64,40,64,40,64,59].slice(0,diff?8:7));
+      continue;
+    }
     const data = g.rows
       .filter((row) => hasRow(v, row) || row.slice(1).some((key) => key.startsWith('=') && filled(calc[key])))
       .map(([name, ...keys]) => [name, ...keys.map((key) => fieldValue(v, calc, key))]);
@@ -169,6 +191,20 @@ function series(r) {
     if (g.extended || ['w', 'dc', 'withstand', 'core', 'absorb', 'coil', 'z'].includes(g.id) || g.heads.some((_,j)=>j && !data.some(a=>filled(a[j])))) {
       const cols = g.heads.map((_, i) => i).filter((i) => !i || data.some((a) => filled(a[i])));
       const logWidths = {
+        oilBreak: [49,48,48,48,48,48,48,51,79],
+        driveCoil: [71,86,86,74,74,76],
+        gasQuality: [55,67,67,72,64,79,63],
+        discharge: [55,67,65,65,76,76,63],
+        pvCurve: [48,83,80,49,47,52,52,56],
+        capacityRun: [35,47,46,49,49,65,88,88],
+        divider: [90,75,75,75,78,74],
+        cvtRatio: [83,77,77,86,77,67],
+        oilGas: [105,56,60,60,60,60,66],
+        infrared: [42,103,58,58,75,65,66],
+        multiBreak: [80,90,90,90,90],
+        fastTrip: [55,76,84,84,84,84],
+        ringIR: [55,83,68,68,74,54,65],
+        stringTest: [50,57,64,60,84,84,68],
         meterLog: [35, 92, 54, 60, 54, 98, 75],
         batteryLog: [38, 96, 74, 65, 74, 121],
         impedanceLog: [38, 70, 73, 73, 70, 72, 72],
@@ -178,7 +214,13 @@ function series(r) {
       }
       add(
         printedGroupTitle(g,cols),
-        cols.map((i) => g.heads[i]),
+        cols.map((i) => {
+          const title = g.heads[i];
+          if (g.id==='w' && !cols.some(j=>/后|耐压|频率|时间/.test(g.heads[j]))) return title.replace('相前','相');
+          if (g.id==='withstand' && cols.length===2 && title==='试前 (MΩ)') return '绝缘电阻 (MΩ)';
+          if (g.id==='ringIR' && cols.length===3 && title==='试前 (MΩ)') return '绝缘电阻 (MΩ)';
+          return title;
+        }),
         data.map((a) => cols.map((i) => a[i])),
         cols.map((i) =>
           logWidths ? logWidths[i] : i ? 1 : g.heads[0] === '检查项目' ? 3.4 : Math.min(2.45, cols.length * 0.37 + 0.55),
@@ -188,8 +230,17 @@ function series(r) {
       let widths = g.heads.map((_, j) => (j ? 1 : g.heads.length >= 6 ? 1.85 : 1.5));
       if (g.heads[0] === '检查项目') widths = [65, 14, 21];
       if (g.id === 'hv') widths = [1.9, 1, 1, 1];
+      if (g.id==='main' && !r.on.includes('ac') && !data.some(a=>a[0].includes('耐压后')))
+        data.forEach(a=>{a[0]=a[0].replace('耐压前 60s','绝缘电阻 60s');});
       add(g.title, g.heads, data, widths);
     }
+    const notes = {
+      oilGas:'单位 μL/L。总烃 = CH₄ + C₂H₆ + C₂H₄ + C₂H₂，不含 H₂。',
+      capacityRun:'放出占比 = 恒流 × 时长 ÷ 额定容量 × 100%。仅描述本次或对应记录的放出量，不作容量鉴定。',
+      pvCurve:'Pmp = Vmp × Imp，未按标准测试条件修正。',
+      divider:'电容变化率 =（实测值 − 初值）÷ 初值 × 100%。tanδ 为实测介质损耗因数。',
+    };
+    if (notes[g.id]) sections.at(-1).note = notes[g.id];
     if (g.id === 'timing' && (calc.clDiff || calc.opDiff))
       add('同期性', ['合闸同期差 (ms)', '分闸同期差 (ms)'], [[calc.clDiff, calc.opDiff]]);
   }
@@ -297,6 +348,7 @@ async function dynamicPages(r, push, custom, headingTitle = '分项报告目录'
   function estimate(g, i) {
     return (
       row([i + 1 + '. ' + g.name], null, 0, false) +
+      (g.note ? row([g.note],null,0,false) : 0) +
       (g.heads ? row(g.heads, g.widths, 0, false, true) : 0) +
       g.rows.reduce((sum, r) => sum + row(r, g.widths, 0, false), 0)
     );
@@ -315,6 +367,7 @@ async function dynamicPages(r, push, custom, headingTitle = '分项报告目录'
     const label = i + 1 + '. ' + g.name;
     function heading(show, cont = false) {
       let h = row([label + (cont ? '（续）' : '')], null, y, show, false, true);
+      if (g.note) h += row([g.note], null, y+h, show);
       if (g.heads) h += row(g.heads, g.widths, y + h, show, true);
       return h;
     }
@@ -349,9 +402,11 @@ function projectSections(rs,meta,name) {
   const weather=unique(rs.map(({v})=>[v.weather,climate(v)].filter(Boolean).join(' ')));
   const bases=unique(rs.flatMap(r=>specialist[r.type]?[reportBasis(r)]:[std(r.v),r.v.basis?.trim()]));
   const tools=new Map();
-  for(const t of rs.flatMap(toolsUsed)){
+  for(const [i,r] of rs.entries()) for(const t of toolsUsed(r)){
     const row=['tool','spec','number','due'].map(k=>t[k]?.trim()||'');
-    tools.set(JSON.stringify(row),row);
+    const key=JSON.stringify(row);
+    if(!tools.has(key)) tools.set(key,{row,ids:new Set()});
+    tools.get(key).ids.add(i+1);
   }
   const verdicts=new Map();
   for(const r of rs){
@@ -362,13 +417,24 @@ function projectSections(rs,meta,name) {
   const sections=[{name:'检测信息',widths:[1,3],rows:[
     ['项目名称',name],['场站名称',join(rs.map(r=>r.v.unit))],
     ['检测地址',meta.place||join(rs.map(r=>r.v.unit))],
+    ...(filled(meta.topology)?[['主接线与检测范围',meta.topology]]:[]),
     ['检测日期',(dates.length>1?dates[0]+' 至 '+dates[dates.length-1]:dates[0]||'未填写')+
       (dates.length && rs.some(r=>!r.v.date)?'（部分记录未填写日期）':'')],
     ['环境条件',weather.length>1 || (weather.length && rs.some(({v})=>!v.weather && !climate(v)))?'各设备试验条件见分项记录':weather[0]||'未填写'],
     ['试验性质',join(rs.map(r=>r.v.nature))],
     ['试验人员',join(rs.map(r=>r.v.tester))],
   ]}];
-  if(tools.size)sections.push({name:'主要检测仪器',heads:['名称','规格型号','编号','有效日期'],rows:[...tools.values()]});
+  function indexList(ids) {
+    const ranges=[];
+    for(const id of ids){
+      const last=ranges[ranges.length-1];
+      if(last && last[1]+1===id)last[1]=id;
+      else ranges.push([id,id]);
+    }
+    return ranges.map(([a,b])=>a===b?String(a):a+'–'+b).join('、');
+  }
+  if(tools.size)sections.push({name:'主要检测仪器',heads:['名称','规格型号','编号','有效日期','目录序号'],widths:[132,70,70,79,116],
+    rows:Array.from(tools.values(),({row,ids})=>[...row,indexList(ids)])});
   sections.push({name:'检测依据及结果',widths:[1,3],rows:[
     ...bases.map((v,i)=>[bases.length>1?'检测依据 '+(i+1):'检测依据',v]),
     ['分项结论统计','共 '+rs.length+' 份，'+counts],
@@ -376,10 +442,32 @@ function projectSections(rs,meta,name) {
   ]});
   return sections;
 }
+function ledgerIssues(rs) {
+  const problems = new Set(), tools = new Map(), dry = new Set();
+  const clean = s=>String(s||'').replace(/\s/g,'');
+  const key = (r,id)=>JSON.stringify([clean(r.v.unit),clean(id)]);
+  for (const r of rs) {
+    if (r.type==='tr' && r.v.cooltype==='干式')
+      for (const id of [r.v.location,r.v.code].filter(filled)) dry.add(key(r,id));
+    for (const t of toolsUsed(r)) {
+      const id = clean(t.number);
+      if(!id) continue;
+      const name=JSON.stringify([clean(t.tool),clean(t.spec)]);
+      if(tools.has(id) && tools.get(id)!==name) problems.add('仪器编号 '+id+' 对应不同名称或型号');
+      tools.set(id,name);
+    }
+  }
+  for(const r of rs) {
+    if(r.type==='oilTest' && dry.has(key(r,r.v.host || r.v.location)))
+      problems.add('绝缘油所属设备与干式变压器相同，请核对油样来源');
+  }
+  return [...problems];
+}
 function directorySections(rs,spans){
-  return [{name:'分项试验报告',heads:['序号','设备类型','安装部位 / 编号','试验日期','结论','页码'],
-    widths:[35,95,125,80,67,65],
-    rows:rs.map((r,i)=>[i+1,kinds[r.type],[r.v.location,r.v.code].filter(filled).join(' / '),r.v.date,r.v.verdict||'待复核',spans[i]])}];
+  const showCode=rs.some(r=>filled(r.v.code));
+  return [{name:'分项试验报告',heads:['序号','设备类型','安装部位',...(showCode?['编号']:[]),'试验日期','结论','页码'],
+    widths:showCode?[32,94,115,58,68,52,48]:[35,95,145,76,61,55],
+    rows:rs.map((r,i)=>[i+1,kinds[r.type],r.v.location,...(showCode?[r.v.code]:[]),r.v.date,r.v.verdict||'待复核',spans[i]])}];
 }
 // Plan physical pages before printing the directory. The fixed backgrounds remain unchanged.
 async function bookPlan(rs,meta){
@@ -390,7 +478,7 @@ async function bookPlan(rs,meta){
   const front=2+await dynamicPages(rs[0],null,overview,'检测概况');
   const parts=[];
   for(const r of rs){
-    if(!fixedReason(r)){
+    if(r.v.layout==='长兴原版' && !fixedReason(r)){
       try{
         let count=0;
         await fixedPages(r,async c=>{count++;c.width=1;});
@@ -417,14 +505,17 @@ async function bookPlan(rs,meta){
 async function bookPages(rs, meta, push, plan) {
   const c = canvasPage(), {unit,name}=plan;
   textBox(c, 70, 70, 455, 30, meta.number ? '文件编码  ' + meta.number : '', 11, 'left');
+  const draft=rs.some(r=>!r.v.verdict || r.v.verdict==='待复核' || !r.v.review || !r.v.reviewDate)
+    || ['author','check','review','approve'].some(key=>!filled(meta[key]));
+  if(draft)textBox(c,70,335,455,30,'草稿 · 待签审',13);
   textBox(c, 73, 195, 449, 120, name, 23, 'center', true);
   textBox(c, 70, 617, 455, 66, meta.org || unit, 15);
   textBox(c, 70, 690, 455, 40, meta.date || localDate(), 13);
   await push(c.canvas);
   const a = canvasPage();
   textBox(a, 60, 75, 475, 38, '技术报告  Technical Report', 17, 'center', true);
-  textBox(a, 65, 138, 465, 85, name, 15);
-  textBox(a,65,201,465,30,'报告共 '+plan.total+' 页（含封面、签审及目录）',10.5,'right');
+  textBox(a, 65, 130, 465, 70, name, 15);
+  textBox(a,65,201,465,30,'报告共 '+plan.total+' 页（含封面、签审、概况及目录）',10.5,'right');
   const table = [
     ['文件编码', meta.number, '项目号', meta.project],
     ['关键词', meta.keys, '报告日期', meta.date || localDate()],
@@ -491,6 +582,57 @@ async function renderReports(rs, meta, push) {
     }
   }
 }
+// The bitmap stays the authoritative print surface. A zero-ink Type 3 font
+// carries a ToUnicode map for search and copy, based on the same canvas lines.
+function addTextLayer(pdf, page, lines) {
+  const { PDFName, PDFOperator, PDFNumber, PDFHexString } = PDFLib;
+  const ctx = pdf.context, ref = value => ctx.register(ctx.obj(value));
+  const chars = [...new Set(lines.flatMap(line=>[...line.text]))];
+  const empty = ctx.register(ctx.stream('1000 0 d0\n'));
+  const lookup = new Map();
+  const hex = (n,d=2) => n.toString(16).toUpperCase().padStart(d,'0');
+  for(let from=0; from<chars.length; from+=96) {
+    const subset = chars.slice(from,from+96);
+    const font = PDFName.of('Record'+from);
+    const names = subset.map((_,i)=>'g'+(i+1));
+    const entries = subset.map((ch,i)=>{
+      lookup.set(ch,{font,code:hex(i+1)});
+      let utf16='';
+      for(let j=0;j<ch.length;j++)utf16+=hex(ch.charCodeAt(j),4);
+      return '<'+hex(i+1)+'> <'+utf16+'>';
+    });
+    const cmap = [
+      '/CIDInit /ProcSet findresource begin','12 dict begin','begincmap',
+      '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def',
+      '/CMapName /FieldRecord def','/CMapType 2 def','1 begincodespacerange','<00> <FF>','endcodespacerange',
+      entries.length+' beginbfchar',...entries,'endbfchar','endcmap',
+      'CMapName currentdict /CMap defineresource pop','end','end',
+    ].join('\n');
+    const dict = ref({
+      Type:'Font',Subtype:'Type3',FontBBox:[0,-200,1000,800],FontMatrix:[.001,0,0,.001,0,0],
+      CharProcs:Object.fromEntries(names.map(n=>[n,empty])),
+      Encoding:{Type:'Encoding',Differences:[1,...names]},FirstChar:1,LastChar:names.length,
+      Widths:subset.map(()=>1000),Resources:{},ToUnicode:ctx.register(ctx.flateStream(cmap)),
+    });
+    page.node.setFontDictionary(font,dict);
+  }
+  const ops=[];
+  const op=(name,...args)=>ops.push(PDFOperator.of(name,args.map(a=>typeof a==='number'?PDFNumber.of(+a.toFixed(5)):a)));
+  op('q');op('BT');op('Tr',3);
+  for(const {text,left,py,width,size} of lines) {
+    const letters=[...text];
+    op('Tm',width/letters.length,0,0,size,left,841.9-py);
+    for(let i=0;i<letters.length;) {
+      const {font}=lookup.get(letters[i]);
+      let codes='';
+      do {codes+=lookup.get(letters[i++]).code;} while(i<letters.length && lookup.get(letters[i]).font===font);
+      op('Tf',font,1);
+      op('Tj',PDFHexString.of(codes));
+    }
+  }
+  op('ET');op('Q');
+  page.pushOperators(...ops);
+}
 async function pdfBytes(rs, meta, status) {
   const pdf = await PDFLib.PDFDocument.create();
   pdf.setTitle(meta?.title || titleOf(rs[0]));
@@ -501,6 +643,7 @@ async function pdfBytes(rs, meta, status) {
     const image = await pdf.embedJpg(await jpg.arrayBuffer());
     const page = pdf.addPage([595.3, 841.9]);
     page.drawImage(image, { width: 595.3, height: 841.9 });
+    addTextLayer(pdf,page,canvas.printedText);
     await image.embed();
     canvas.width = 1;
   });

@@ -4,7 +4,7 @@ import sys,re,json,base64,hashlib
 doc=Path(sys.argv[1]).read_text()
 parts=re.findall(r'<script>\n(.*?)\n</script>',doc,re.S)
 if len(parts) not in (9,10,11,12,14) or not parts[2].startswith('const assets='):
- raise ValueError('Expected a FieldTest 2.6 standalone HTML file')
+ raise ValueError('Expected a FieldTest 2.7 standalone HTML file')
 assets=json.loads(parts[2].split('=',1)[1][:-1])
 for key in ('dl','gb'):
  raw=base64.b64decode(assets[key],validate=True)

@@ -96,7 +96,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.6 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.7 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -413,7 +413,7 @@ function comparisonOptions(kinds) {
   if (!kinds.length) return '';
   return `<div class="comparison"><div class="filterBar"><strong>对比数据</strong>${kinds.map((k) =>
     `<label><input type="checkbox" id="use_${k}" ${useReference(cur.v, k) ? 'checked' : ''} onchange="toggleReference('${k}',this.checked)">${referenceLabels[k]}</label>`
-  ).join('')}</div><small>可留空。取消勾选后，已填值仍保存在本机和备份中，不参与核查和报告。</small></div>`;
+  ).join('')}</div><small>可留空。取消勾选后，已填值仍保存在本机和备份中，不参与核查和报告。${cur.type==='tr' && cur.on.includes('dc')?'直阻报告仅列本次实测与相间差，对比值仅供核查。':''}</small></div>`;
 }
 function toggleReference(kind, enabled) {
   const opened = all('#stage details').map((s) => s.open);
@@ -604,6 +604,7 @@ function reports() {
     ['number', '文件编码'],
     ['project', '项目号'],
     ['place', '检测地址'],
+    ['topology', '主接线与检测范围'],
     ['keys', '关键词'],
     ['author', '编写'],
     ['check', '校核'],
@@ -616,8 +617,8 @@ function reports() {
   ];
   $('#content').innerHTML =
     `<div class="bar intro"><h1>报告汇编</h1>${btn('新建记录', 'picker()', 'primary', 'plus')}</div>
- <p>勾选同一项目的记录，按勾选顺序汇编。可在下方调整装订顺序。</p>
- <details open><summary>报告信息</summary><div class="fields">${fields.map(([k, label]) => input(k, m, label, 'meta', ['title', 'summary'].includes(k))).join('')}</div></details>
+ <p>勾选同一项目的记录，可调整装订顺序。汇编自动选版统一表头与页脚。如需保留底版，请在分项中指定长兴原版。</p>
+ <details open><summary>报告信息</summary><div class="fields">${fields.map(([k, label]) => input(k, m, label, 'meta', ['title', 'summary', 'topology'].includes(k))).join('')}</div></details>
  <div class="spread section"><h2>分项报告</h2>${btn('全选 / 清空', 'selectAll()')}</div><div class="stack">${db.records.map((r) => recordLine(r, true)).join('') || '<div class="empty">请先填写试验记录</div>'}</div>
  <div id="bookStatus"></div><div class="actions mt">${btn('调整装订顺序','orderDialog()','tint')}${btn('预览汇编', 'preview(chosen(),db.meta)', 'tint')}${btn('导出 PDF', 'exportPDF(chosen(),db.meta)', 'primary', 'save')}${btn('原始记录 CSV', 'exportRaw(chosen())', 'tint')}<small id="count"></small></div>`;
   count();
@@ -625,12 +626,16 @@ function reports() {
 function count() {
   const ids=chosen(), rs=ids.map(rid);
   $('#count').textContent = '已选 ' + ids.length + ' 项';
-  const warnings=[];
+  const warnings=ledgerIssues(rs).map(esc);
   if(new Set(rs.map(r=>r.v.unit?.trim()).filter(Boolean)).size>1)warnings.push('包含不同场站，请核对汇编范围');
   if(new Set(rs.map(r=>r.v.nature)).size>1)warnings.push('同时包含预试和交接');
   const incomplete=rs.filter(r=>!r.v.unit?.trim() || !r.v.location?.trim() || !r.v.date || !r.v.tester?.trim());
   if(incomplete.length)warnings.push(incomplete.length+' 份缺少场站、安装部位、日期或试验人员');
-  const n=rs.filter(r=>inspect(r).warnings.length).length;
+  const results=rs.map(inspect);
+  const n=results.filter(a=>a.warnings.length).length;
+  const pending=results.filter(a=>a.issues.length).length;
+  if(pending)warnings.push(pending+' 份有数据一致性提示，请在核查页确认');
+  if(rs.some(r=>r.v.verdict==='待复核'))warnings.push('含待复核分项，汇编标记为草稿');
   if(n)warnings.push(n+' 份有异常');
   $('#bookStatus').innerHTML=ids.length?'<div class="'+(warnings.length?'notice':'info')+'">封面 → 签审 → 检测概况 → 目录 → '+ids.length+' 份分项报告'+(warnings.length?'<br>'+warnings.join('，'):'')+'</div>':'';
   all('.bookIndex').forEach(el=>{const i=ids.indexOf(el.dataset.id);el.textContent=i>=0?'第 '+(i+1)+' 份 · ':'';});
@@ -661,7 +666,7 @@ function library() {
    .join('')}
  <details><summary>自动核查的适用范围</summary><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
  ${panel('本机数据', `<p>已保存 ${db.records.length} 条记录。清除应用数据、卸载或移动 HTML 可能造成记录丢失。定期导出 JSON，妥善保管含现场信息的文件。</p>${btn('备份与恢复', 'backup()', 'tint', 'save')}`)}
- <details><summary>新版模板与适用条件</summary><p>2.6 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.5　离线运行 · Tesseract.js / PDF-lib</p>`;
+ <details><summary>新版模板与适用条件</summary><p>2.7 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.5　离线运行 · Tesseract.js / PDF-lib</p>`;
 }
 function backup() {
   pop(
@@ -762,7 +767,7 @@ function validSet(ids, exporting) {
   for (const r of rs) {
     if (
       !active(r).some((g) =>
-        g.rows.some((row) =>
+        g.rows.some((row) => g.id==='dc' ? row.some(key=>key.startsWith('Rd_') && filled(r.v[key]) && r.v[key].trim()!=='/') :
           row.slice(1).some((key) => !key.startsWith('=') && filled(r.v[key]) && r.v[key].trim() !== '/'),
         ),
       )
@@ -799,10 +804,14 @@ function validSet(ids, exporting) {
       return;
     }
   }
+  const issues = exporting ? ledgerIssues(rs).concat(
+    rs.flatMap(r => inspect(r).issues.map(s => (r.v.location || kinds[r.type]) + ' · ' + s))
+  ) : [];
+  const summary = issues.length ? '数据一致性待核对 ' + issues.length + ' 项\n' + issues.slice(0,5).join('\n') + '\n' : '';
   if (
     exporting &&
     !confirm(
-      '请确认已核对铭牌、试验条件、数据及结论。自动核查只覆盖部分条款，未签审的 PDF 仅作草稿。继续导出？',
+      summary + '请确认已核对铭牌、试验条件、数据及结论。自动核查只覆盖部分条款，未签审的 PDF 仅作草稿。继续导出？',
     )
   )
     return;
@@ -863,7 +872,7 @@ function suggestions(text) {
     kva: /额定容量[:：]?([\d.]+)kVA/i,
     hz: /频率[:：]?([\d.]+)/,
     maker: /(.{2,25}公司)/,
-    connection: /(Dyn11n11|Dyn11|Dy11|Yyn0|YNd11|YNyn0d11|Yd11|Dd0)/,
+    connection: /(Dyn11yn11|Dyn11n11|Dyn11|Dy11|Yyn0|YNd11|YNyn0d11|Yd11|Dd0)/,
   };
   for (const l of lines)
     for (const [key, re] of Object.entries(patterns)) {

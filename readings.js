@@ -257,7 +257,7 @@ function headInfo(s) {
   return unit && Object.hasOwn(unitScale,unit) ? [m[1],unit] : [name,''];
 }
 // Keep the boundary between winding and tap. Ⅰ Ⅱ and Ⅱ Ⅰ are different points.
-const pointName = s => String(s??'').normalize('NFKC').trim().replace(/\s+/g,' ');
+const pointName = s => String(s??'').replace(/U([₁₃])ₘₐ/g,'U$1mA').normalize('NFKC').trim().replace(/\s+/g,' ');
 function mapTable(g,grid,v) {
   const lines=tableLines(grid), head=lines.shift().cells, indexes=new Set(), seen=new Set();
   requireReading(head.length>1 && cleanName(head[0])===cleanName(g.heads[0]),
