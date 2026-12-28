@@ -281,6 +281,7 @@ function inspect(r) {
         if (/^(不合格|未通过|不通过|异常|否|不正常|击穿|不一致)$/.test(v[a]?.trim()))
           emit(a, name + ' · ' + v[a], 'warn');
     }
+  extendCalc(rows, v, calc, emit, limit);
   for (const t of r.tools)
     if (t.due && v.date && t.due < v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');
   return { calc, items, byKey, warnings: items.filter((o) => o.level === 'warn') };

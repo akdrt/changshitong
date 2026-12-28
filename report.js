@@ -1,10 +1,11 @@
 'use strict';
 const std = (v) => (v.nature === '交接试验' ? 'GB 50150-2016' : 'DL/T596-2021');
+const reportBasis = (r) => (specialist[r.type] ? r.v.basis?.trim() || '待核实' : std(r.v));
 const climate = (v) => [v.temp && v.temp + '℃', v.rh && v.rh + '%'].filter(Boolean).join(' ');
 const titleOf = (r) =>
   ((r.type === 'other' && r.v.scope) || kinds[r.type]) + (r.type === 'care' ? '记录' : '试验报告');
 const toolsUsed = (r) => r.tools.filter((t) => Object.values(t).some(filled));
-const fieldValue = (v, calc, key) => v[key] || calc[key] || '';
+const fieldValue = (v, calc, key) => (key.startsWith('=') ? '' : v[key]) || calc[key] || '';
 function fixedReason(r) {
   const { v, type: k } = r,
     form = forms[k];
@@ -145,9 +146,11 @@ function series(r) {
   );
   add('试验依据', null, [
     [
-      std(v) +
-        (v.nature === '预防性试验' ? ' 电力设备预防性试验规程' : ' 电气装置安装工程电气设备交接试验标准') +
-        (v.basis ? '，' + v.basis : ''),
+      specialist[k]
+        ? reportBasis(r)
+        : std(v) +
+          (v.nature === '预防性试验' ? ' 电力设备预防性试验规程' : ' 电气装置安装工程电气设备交接试验标准') +
+          (v.basis ? '，' + v.basis : ''),
     ],
   ]);
   for (const g of active(r)) {
@@ -155,13 +158,15 @@ function series(r) {
       .filter((row) => hasRow(v, row) || row.slice(1).some((key) => key.startsWith('=') && filled(calc[key])))
       .map(([name, ...keys]) => [name, ...keys.map((key) => fieldValue(v, calc, key))]);
     if (!data.length) continue;
-    if (['w', 'dc', 'withstand', 'core'].includes(g.id)) {
+    if (g.extended || ['w', 'dc', 'withstand', 'core'].includes(g.id)) {
       const cols = g.heads.map((_, i) => i).filter((i) => !i || data.some((a) => filled(a[i])));
       add(
         g.title,
         cols.map((i) => g.heads[i]),
         data.map((a) => cols.map((i) => a[i])),
-        cols.map((i) => (i ? 1 : Math.min(2.45, cols.length * 0.37 + 0.55))),
+        cols.map((i) =>
+          i ? 1 : g.heads[0] === '检查项目' ? 3.4 : Math.min(2.45, cols.length * 0.37 + 0.55),
+        ),
       );
     } else {
       let widths = g.heads.map((_, j) => (j ? 1 : g.heads.length >= 6 ? 1.85 : 1.5));

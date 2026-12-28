@@ -862,3 +862,65 @@ hr {
     font-size: 10px;
   }
 }
+.filterBar,
+.filterBar label,
+.chooseDevice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.filterBar select {
+  flex: 1;
+}
+.filterBar label {
+  font-size: 14px;
+  white-space: nowrap;
+  padding: 5px;
+}
+.filterBar input {
+  margin: 0;
+}
+.formResult {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.chooseDevice {
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--text);
+  padding: 8px 1px;
+}
+.chooseDevice .glyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+.chooseDevice .glyph svg {
+  width: 28px;
+  height: 28px;
+}
+.chooseDevice small {
+  font-size: 12px;
+  font-weight: 400;
+  display: block;
+}
+.chooseDevice span.grow small {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.chooseDevice > svg {
+  width: 16px;
+  color: var(--soft);
+}
+.formResult .actions {
+  padding: 4px 0 7px 4px;
+}
+.formResult .actions button {
+  font-size: 13px;
+  min-height: 38px;
+  padding: 7px 13px;
+  white-space: normal;
+}

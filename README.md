@@ -1,6 +1,14 @@
-# 场试通 2.0
+# 场试通 2.1
 
 安卓及单文件 HTML 共用一套离线前端。包名为 `cn.changshitong.fieldbook`，最低系统 Android 8，建议使用更新的 Android System WebView。APK 无联网权限，通过系统相机和文件选择器读写用户选择的文件。浏览器版需使用新版 Chrome 或 Edge，手机文件预览器通常不执行脚本。
+
+## 查找及组合模板
+
+在“记录”页点“全部模板”，输入设备名或试验名，例如“油击穿”。勾选“仅新增类别”会隐藏旧设备上的新增分项。要查看全部匹配，请取消勾选并选全部类别。进入记录后在“试验项目”中点“选择项目”，可切换建议组合，并按实际需求调整勾选。
+
+2.1 版从 27 类扩展至 48 类设备与专项，新增 110 个按标识去重的分项表和 41 个可调整的项目组合。新专项需填写适用的试验依据。境外样表用于参考测点和表头，未采用其中的限值。公开文件、同源样例和参考范围见 [参考资料](REFERENCES.md)。下载包内的 Excel 可按设备、分项和来源编号筛选。Examples.json 包含九份模拟记录，仅供测试。
+
+从 2.0 升级前，先在“资料”页导出 JSON 备份。APK 使用相同包名和签名，可尝试直接覆盖安装。浏览器版若因文件路径变化未显示原记录，可在新版中导入备份。
 
 ## 现场使用
 
@@ -26,9 +34,9 @@ python tools/build.py --reuse
 REUSE_ASSETS=1 bash android/build.sh
 ```
 
-HTML 输出文件为 `dist/FieldTest-2.0.html`。APK 需要 Java、Android 34、Build Tools 34.0.0 和 ECJ 3.37。设置 BUILD_TOOLS 指向含 aapt、core-lambda-stubs.jar 等的工具目录，ANDROID_JAR 和 ECJ 分别指向 android.jar 和编译器 jar。默认路径适配本次开发环境。
+HTML 输出文件为 `dist/FieldTest-2.1.html`。APK 需要 Java、Android 34、Build Tools 34.0.0 和 ECJ 3.37。设置 BUILD_TOOLS 指向含 aapt、core-lambda-stubs.jar 等的工具目录，ANDROID_JAR 和 ECJ 分别指向 android.jar 和编译器 jar。默认路径适配本次开发环境。
 
-默认产物 `dist/unsigned.apk` 不能直接安装。打包前可设置 SIGN_KEY 和 PASS_FILE 指向安全保管的签名密钥及其口令文件，生成并校验 `dist/FieldTest-2.0.apk`。私钥和口令不在源码包内。覆盖升级要使用同一签名，换签前务必先备份记录。
+默认产物 `dist/unsigned.apk` 不能直接安装。打包前可设置 SIGN_KEY 和 PASS_FILE 指向安全保管的签名密钥及其口令文件，生成并校验 `dist/FieldTest-2.1.apk`。私钥和口令不在源码包内。覆盖升级要使用同一签名，换签前务必先备份记录。
 
 ## 从仓库构建与测试
 
@@ -38,7 +46,8 @@ HTML 输出文件为 `dist/FieldTest-2.0.html`。APK 需要 Java、Android 34、
 npm ci --ignore-scripts
 python tools/build.py
 node tests/rules.js
+node tests/extensions.js
 python -m http.server 8188 --bind 127.0.0.1 --directory dist
 ```
 
-另开终端运行 `python tests/browser.py`，需要 PyMuPDF、Playwright 和 /usr/bin/chromium。浏览器测试使用模拟数据，需要两份标准原件用于对照。可选的 tools/templates.py 依赖 python-docx 和 PyMuPDF，用于从工作区附件重新提取表格，通常无需运行。第三方许可见 NOTICE.txt。
+另开终端运行 `python tests/browser.py` 和 `python tests/templates_browser.py`，需要 PyMuPDF、Playwright 和 /usr/bin/chromium。浏览器测试使用模拟数据，需要两份标准原件用于对照。可选的 tools/templates.py 依赖 python-docx 和 PyMuPDF，用于从工作区附件重新提取表格，通常无需运行。第三方许可见 NOTICE.txt。

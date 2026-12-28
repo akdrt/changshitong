@@ -319,7 +319,9 @@ function groups(r) {
     ]);
   const gas = () =>
     grid('gas', 'SF₆ 气体及密度继电器', '气室|压力 (MPa)|微水 (μL/L)|泄漏率 (%)|报警值|闭锁值', phases);
-  if (['ct', 'pt', 'box'].includes(k)) {
+  if (specialist[k]) {
+    extensionGroups(r, out);
+  } else if (['ct', 'pt', 'box'].includes(k)) {
     const ct = k === 'ct',
       ts = k === 'box' ? [] : terminals(r);
     const positions =
@@ -672,6 +674,7 @@ function groups(r) {
     if (k === 'bus') loop();
     pd();
   }
+  if (!specialist[k]) extensionGroups(r, out);
   list('visual', '外观与红外测温', ['外观、接线与接地', '红外测温及异常点', '附件及标识']);
   r.extra.forEach((x, i) => grid('extra' + i, x.title, '测点|实测值|单位|下限|上限|依据 / 备注', x.points));
   return out;

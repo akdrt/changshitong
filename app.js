@@ -96,7 +96,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.0 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.1 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -116,28 +116,86 @@ function devices(keys) {
     )
     .join('');
 }
+const templateIndex = Object.keys(kinds).map((k) => {
+  const r = fresh(k);
+  const projectList = groups(r);
+  return {
+    k,
+    name: kinds[k],
+    projects: projectList,
+    defaultIds: r.on,
+    extra: !!specialist[k],
+    alias: templateAliases[k] || '',
+  };
+});
 function picker() {
   pop(
-    '选择设备',
-    `<div class="search">${icon('find')}<input placeholder="搜索设备，如避雷器、CT" oninput="filterKinds(this.value)"></div><div id="choices" class="types devicesAll">${devices(Object.keys(kinds))}</div>`,
+    '设备与试验模板',
+    `<div class="search">${icon('find')}<input id="findForm" type="search" placeholder="输入设备或试验，如油击穿、局放" oninput="filterKinds()"></div>
+ <div class="filterBar"><select aria-label="设备分类" id="category" onchange="filterKinds()"><option value="">全部类别</option>${Object.entries(
+   families,
+ )
+   .map(([k, s]) => `<option value="${k}">${s}</option>`)
+   .join(
+     '',
+   )}</select><label><input id="onlyNew" onchange="filterKinds()" type="checkbox">仅新增类别</label></div><div id="choices"></div>`,
   );
+  filterKinds();
 }
-function filterKinds(s) {
-  $('#choices').innerHTML =
-    devices(
-      Object.keys(kinds).filter((k) =>
-        (kinds[k] + k + ({ tr: '箱变主变', moa: '直高发', pt: 'vt', relay: '继电保护' }[k] || ''))
-          .toLowerCase()
-          .includes(s.trim().toLowerCase()),
-      ),
-    ) || '未找到对应设备';
+function filterKinds() {
+  const normalize = (s) =>
+    s
+      .toLowerCase()
+      .replace(/[\s·–\-]/g, '')
+      .replaceAll('₆', '6');
+  const q = normalize($('#findForm').value);
+  const type = $('#category').value;
+  const index = templateIndex.filter((t) => !$('#onlyNew').checked || t.extra);
+  let found = '';
+  for (const [id, heading] of Object.entries(families)) {
+    if (type && type !== id) continue;
+    let lines = '';
+    for (const k of familyOf[id].split(' ')) {
+      const t = index.find((x) => x.k === k);
+      if (!t) continue;
+      const primary = normalize(t.name + ' ' + k + ' ' + t.alias).includes(q);
+      const matched = t.projects.filter((g) => q && normalize(g.title + ' ' + g.heads.join(' ')).includes(q));
+      const sets = (templateSets[k] || []).filter(([title]) => q && normalize(title).includes(q));
+      if (!primary && !matched.length && !sets.length) continue;
+      const summary = t.projects
+        .filter((g) => t.defaultIds.includes(g.id))
+        .map((g) => g.title)
+        .join('、');
+      lines += `<div class="formResult"><button class="chooseDevice" onclick="create('${k}')">${glyph(k)}<span class="grow"><b>${esc(t.name)}</b><small>${esc(summary)}</small></span><small>${t.projects.length} 项</small>${icon('right')}</button>
+   ${matched.length || sets.length ? `<div class="actions">${[...sets, ...matched.map((g) => [g.title, g.id])].map(([a, b]) => btn(a, `create('${k}','${b}')`, 'tint')).join('')}</div>` : ''}</div>`;
+    }
+    if (lines) found += `<h3 class="mt">${heading}</h3>${lines}`;
+  }
+  $('#choices').innerHTML = found || '<p class="mt">没有匹配的模板。试试其他关键词或切换至全部类别。</p>';
+}
+function presets() {
+  const base = fresh(cur.type).on.join(' ');
+  const options = [['常用项目', base], ...(templateSets[cur.type] || [])];
+  return `<label class="mt">项目组合<select id="preset" onchange="choosePreset(this.value)"><option value="">自选项目</option>${options.map(([title, ids]) => `<option value="${ids}">${title}</option>`).join('')}</select></label>
+ <p class="mt">选择组合将替换当前勾选，可继续增减项目。已填数据保留在原记录中。</p>
+ <div class="search">${icon('find')}<input id="groupQuery" placeholder="筛选试验项目" oninput="filterTests(this.value)"></div>`;
+}
+function filterTests(query) {
+  for (const node of all('#modal .chooser'))
+    node.style.display = node.textContent.toLowerCase().includes(query.trim().toLowerCase()) ? '' : 'none';
+}
+function choosePreset(value) {
+  if (!value) return;
+  $('#groupQuery').value = '';
+  filterTests('');
+  for (const box of all('#modal .chooser input')) box.checked = value.split(' ').includes(box.value);
 }
 function home() {
   const count = db.records.length;
   $('#content').innerHTML =
     `<div class="bar intro"><h1>试验记录</h1>${btn('新建记录', 'picker()', 'primary', 'plus')}</div>
  ${count ? `<div class="search">${icon('find')}<input type="search" placeholder="搜索场站、设备或编号" oninput="records(this.value)"></div>` : ''}
- <div class="spread section"><h2>常用设备</h2>${btn('全部设备', 'picker()', '', 'right')}</div><div class="types">${devices(Object.keys(quick))}</div>
+ <div class="spread section"><h2>常用设备</h2>${btn('全部模板', 'picker()', '', 'right')}</div><div class="types">${devices(Object.keys(quick))}</div>
  <div class="spread section"><h2>最近记录</h2><small>共 ${count} 条</small></div><div id="records"></div>`;
   records('');
 }
@@ -190,10 +248,11 @@ function duplicate(id) {
     if (r.v[k] && !['serial', 'tempR', 'tempP'].includes(k)) a.v[k] = r.v[k];
   start(a);
 }
-function create(type) {
+function create(type, ids) {
   const r = fresh(type),
     prev = db.records[0]?.v;
   if (prev) r.v.unit = prev.unit || '';
+  if (ids) r.on = ids.split(' ');
   start(r);
 }
 function start(r) {
@@ -240,10 +299,22 @@ function basic() {
         '<div class="info" id="ref">' +
         reference() +
         '</div>',
-    ) + panel('现场环境', fields(['temp', 'rh', 'weather', 'tester', 'cycle', 'last', 'basis']))
+    ) +
+    panel(
+      '现场环境',
+      fields(['temp', 'rh', 'weather', 'tester', 'cycle', 'last']) +
+        input(
+          'basis',
+          cur.v,
+          specialist[cur.type] ? '本项试验依据（标准、方案或文件编号）' : labels.basis,
+          'v',
+          true,
+        ),
+    )
   );
 }
 function reference() {
+  if (specialist[cur.type]) return '该专项由现场人员确认适用标准。请在下方填写依据，未填时报告标为“待核实”。';
   return (
     '试验依据　' +
     std(cur.v) +
@@ -290,12 +361,13 @@ function nameplate() {
 function chooseTests() {
   pop(
     '选择试验项目',
-    groups(cur)
-      .map(
-        (g) =>
-          `<label class="chooser"><input type="checkbox" value="${g.id}" ${cur.on.includes(g.id) ? 'checked' : ''}>${esc(g.title)}</label>`,
-      )
-      .join('') +
+    presets() +
+      groups(cur)
+        .map(
+          (g) =>
+            `<label class="chooser"><input type="checkbox" onchange="document.getElementById('preset').value=''" value="${g.id}" ${cur.on.includes(g.id) ? 'checked' : ''}>${esc(g.title)}</label>`,
+        )
+        .join('') +
       `<div class="spread modalfoot">${btn('自定义项目', 'addCustom()', '', 'plus')}${btn('完成', 'applyTests()', 'primary')}</div>`,
   );
 }
@@ -333,7 +405,7 @@ function tests() {
   const rowInput = (key, title) =>
     `<label>${esc(title)}<input data-bind="v" data-key="${esc(key)}" maxlength="80" ${key.startsWith('=') ? 'readonly placeholder="自动"' : ''} value="${esc(cur.v[key])}"></label>`;
   return (
-    `<div class="spread section"><h2>已选 ${gs.length} 项</h2>${btn('选择项目', 'chooseTests()', 'tint', 'plus')}</div><p>只导出已选项目中有记录的行。取消勾选不会删除原始读数。</p>` +
+    `<div class="spread section"><h2>已选 ${gs.length} 项</h2>${btn('选择项目', 'chooseTests()', 'tint', 'plus')}</div><p>可从“选择项目”切换组合或增减项目。空白项目不导出。</p>` +
     gs
       .map(
         (
@@ -431,6 +503,11 @@ dom.addEventListener('input', (e) => {
     b = el.dataset.bind;
   if (!k || !b) return;
   const dest = b === 'meta' ? db.meta : b === 'v' ? cur.v : cur.tools[+b.slice(4)];
+  if (k === 'branches' && el.value && (!Number.isInteger(+el.value) || +el.value < 1 || +el.value > 48)) {
+    toast('单份记录支持 1 至 48 路组串，请分批建档');
+    el.value = dest[k] || '';
+    return;
+  }
   if (
     k === 'cells' &&
     ['battery', 'storage'].includes(cur?.type) &&
@@ -507,7 +584,7 @@ function library() {
    .join('')}
  <details><summary>自动核查的适用范围</summary><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
  ${panel('本机数据', `<p>已保存 ${db.records.length} 条记录。清除应用数据、卸载或移动 HTML 可能造成记录丢失。定期导出 JSON，妥善保管含现场信息的文件。</p>${btn('备份与恢复', 'backup()', 'tint', 'save')}`)}
- <p>场试通 2.0　离线运行 · Tesseract.js / PDF-lib</p>`;
+ <details><summary>新版模板与适用条件</summary><p>2.1 版收录 48 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.1　离线运行 · Tesseract.js / PDF-lib</p>`;
 }
 function backup() {
   pop(
@@ -634,12 +711,13 @@ function validSet(ids, exporting) {
         !r.v.unit?.trim() ||
         !r.v.location?.trim() ||
         !r.v.tester?.trim() ||
+        (specialist[r.type] && !r.v.basis?.trim()) ||
         active(r).some((g) => !g.rows.some((row) => hasRow(r.v, row))))
     ) {
       alert(
         '请复核 ' +
           (r.v.location || kinds[r.type]) +
-          ' 的异常或未填项目、运行单位、设备名称及试验人员。未解决前请使用待复核结论。',
+          ' 的异常或未填项目、运行单位、设备名称、试验依据及试验人员。未解决前请使用待复核结论。',
       );
       return;
     }
@@ -838,7 +916,7 @@ function rawCSV(rs) {
     const { v } = r,
       { calc, items } = inspect(r);
     function row(...cells) {
-      table.push([v.unit, v.location, kinds[r.type], v.code, v.date, std(v), v.tester, ...cells]);
+      table.push([v.unit, v.location, kinds[r.type], v.code, v.date, reportBasis(r), v.tester, ...cells]);
     }
     for (const key of ['weather', 'temp', 'rh', 'basis', 'cycle', 'last', ...plate(r)])
       if (filled(v[key])) row('基本信息', '', labels[key], v[key]);

@@ -1,7 +1,7 @@
 const vm = require('vm'),
   fs = require('fs'),
   assert = require('assert/strict');
-const code = ['checks', 'catalog', 'rules', 'report']
+const code = ['checks', 'catalog', 'templates', 'rules', 'report']
   .map((k) => fs.readFileSync(k + '.js', 'utf8'))
   .join('\n');
 vm.runInNewContext(
@@ -53,7 +53,7 @@ for(const conn of ['Dy11','Dyn11','Dyn11n11']){
  assert.equal(result.warnings.length,conn==='Dy11'?1:0);
  assert.equal(result.calc[rows[15][4]],'103.921569')
 }
-console.log('PASS',total,'rule checks, 27 catalogs, winding cardinalities, vector groups and temperature corrections')
+console.log('PASS',total,'rule checks, 48 catalogs, winding cardinalities, vector groups and temperature corrections')
 `,
   { assert, console },
 );
