@@ -2,7 +2,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,os
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.2.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.3.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')
@@ -33,7 +33,7 @@ with sync_playwright() as p:
  assert ev("inspect(cur).warnings.length")==3
  assert ev("active(cur)[0].heads.length")==6
  ev("page();create('oilTest','oilBreak');goto(2)")
- click('拍照 / 语音')
+ click('拍照')
  doc=fitz.open()
  pg=doc.new_page(width=480,height=86)
  pg.insert_text((24,56),'41   42   43   44   45   46',fontname='helv',fontsize=38)
@@ -49,20 +49,8 @@ with sync_playwright() as p:
  page.screenshot(path=out/'entry.png')
  click('确认填入')
  assert ev("inspect(cur).calc['=x_oilBreak_0_6']")=='43.5'
- click('拍照 / 语音')
- ev("window.Native={dictate(id){voiceResult(id,'四一点二 五一')}}")
- click('语音输入'); click('按顺序分配')
- assert page.locator('#modal .fields input').first.input_value()=='41.2'
- ev("window.Native={dictate(id){voiceResult(id,'测量结果是四十二点五，结束')}}")
- click('再读核对')
- assert page.get_by_role('button',name='按顺序分配').is_disabled()
- click('取消')
- assert ev("cur.v.x_oilBreak_0_0")=='41'
- ev("delete window.Native;window.webkitSpeechRecognition=window.SpeechRecognition=class {start(){this.onresult({results:[[{transcript:'四七点五'}]]})} abort(){}};void 0")
- click('拍照 / 语音');click('语音输入');click('按顺序分配');click('确认填入')
- assert ev("cur.v.x_oilBreak_0_0")=='47.5'
  assert not errors,errors
- print('PASS optional references, real printed photo OCR, simulated Android/browser speech, confirmation and cancel')
+ print('PASS optional references and printed photo OCR')
  ev("page();create('tr','dc');cur.v.connection='Dyn11';cur.v.tap='1';goto(2)")
  click('批量录入')
  page.locator('.readGrid input').nth(2).focus()

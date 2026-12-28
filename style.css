@@ -960,3 +960,49 @@ hr {
 .readGrid input { min-width: 78px; padding: 6px; border-radius: 6px; }
 .readGrid .startCell { background: var(--tint); }
 #batchMsg { color: var(--blue); margin-top: 8px; }
+.rowTools { display: inline-flex; flex: none; gap: 4px; }
+.padPanel { width: min(420px,96%); padding: 16px; max-height: 96vh; max-height: 96dvh; }
+.padPanel .closebar { top: -16px; padding: 0; }
+.padMeta, .padPrefs, .padPrefs label, .padColumn, .readout, .padActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.padMeta, .padPrefs, .readout { justify-content: space-between; }
+.padMeta { color: var(--soft); font-size: 13px; margin-top: 7px; }
+#padCount, .padColumn span { flex: none; }
+#padRow { font-size: 18px; font-weight: 600; margin: 5px 0; overflow-wrap: anywhere; }
+.padColumn select, .padPrefs input { margin: 0; }
+.padPrefs { margin: 0 2px; }
+.padPrefs label { min-height: 46px; color: var(--text); gap: 6px; font-size: 14px; }
+.readout { background: #eaf2fe; border-radius: 14px; padding: 8px 12px; min-height: 70px; }
+.readout small { max-width: 38%; overflow-wrap: anywhere; }
+#padValue { font-size: 32px; color: #134582; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#padStatus { font-size: 13px; min-height: 35px; color: var(--soft); padding: 7px 1px; overflow-wrap: anywhere; }
+#padStatus.mismatch { color: var(--red); }
+.keyGrid { display: grid; grid-template-columns: repeat(4,1fr); gap: 7px; }
+.keyGrid button { background: #eff3f8; border-radius: 15px; color: var(--text); font-size: 23px; height: clamp(48px, 7.8dvh, 70px); min-height: 48px; padding: 0; }
+.keyGrid .symbol { background: #e2edfc; color: var(--blue); font-size: 19px; }
+.keyGrid button:active { background: #bad7fd; }
+.padActions { margin-top: 12px; }
+.padActions button { min-height: 50px; min-width: 80px; }
+.padActions .primary { flex: 1; }
+.padActions .primary:disabled { background: #dce4ec; color: #546274; }
+@media (max-height: 705px) {
+  .padPanel { padding: 10px 14px; }
+  .padPanel .closebar { top: -10px; }
+  .padMeta { margin-top: 0; }
+  .readout { min-height: 50px; padding: 1px 10px; }
+  .keyGrid { gap: 5px; }
+  .padActions { margin-top: 7px; }
+}
+@media (max-height: 600px) {
+  .padPanel .closebar button { min-height: 36px; height: 36px; }
+  .padPrefs label, .padColumn select { min-height: 42px; }
+  .padColumn select { padding: 7px; }
+  .padActions button { min-height: 44px; padding: 8px 12px; }
+  .padPanel .padMeta { font-size: 12px; }
+  #padRow { margin: 2px 0; }
+  #padStatus { min-height: 28px; padding: 4px 1px; }
+  .keyGrid button { min-height: 45px; height: 45px; }
+}

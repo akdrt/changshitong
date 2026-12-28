@@ -46,23 +46,17 @@ function readingTokens(text) {
   }
   return values;
 }
-let captureVoice;
-function voiceResult(id, text, error = '') {
-  if (captureVoice?.id === id) captureVoice.accept(text, error);
-}
 function captureRow(groupIndex, rowIndex) {
   const target = cur, group = active(target)[groupIndex];
   const [name, ...keys] = group.rows[rowIndex];
   const fields = keys.map((key, i) => ({ key, title: group.heads[i + 1] })).filter((f) => !f.key.startsWith('='));
   pop('核对测点读数', `
     <strong>${esc(group.title)} · ${esc(name)}</strong>
-    <div class="actions mt">${btn('拍照', '', 'tint', 'camera')}${btn('相册', '', 'tint')}${btn('语音输入', '', 'tint')}</div>
+    <div class="actions mt">${btn('拍照', '', 'tint', 'camera')}${btn('相册', '', 'tint')}</div>
     <p>拍一行数字，可拖动框选。手写识别容易出错，请逐项核对符号、小数点和单位。</p>
-    <small>${window.Native?.dictate ? '中文离线识别（试用）。一次说一个读数，如“测量结果是二十五点四，结束”。' : '浏览器语音可能联网，也可使用输入法语音。'}负号和小数点可能漏识，务必与原件核对。</small>
     <div id="photoArea" hidden><canvas></canvas><div class="actions">${btn('识别选区', '', 'tint')}${btn('恢复整图', '')}</div></div>
     <p id="readStatus" role="status"></p>
     <label>识别原文 · 可修正，多个值用空格分开<textarea rows="2" id="sourceText"></textarea></label>
-    <div id="voiceCheck" hidden><small></small><button type="button">再读核对</button></div>
     <div class="actions">${btn('按顺序分配', '', 'tint')}${btn('原文填到选中格', '')}</div>
     <p>点选下方起始格。按顺序分配会跳过自动计算项，确认前不会修改记录。</p>
     <div class="fields">${fields.map(({key,title}) =>
@@ -70,9 +64,9 @@ function captureRow(groupIndex, rowIndex) {
     <div class="spread modalfoot">${btn('取消', 'modal.close()')}${btn('确认填入', '', 'primary')}</div>`, 'capturePanel');
   const status = $('#readStatus'), source = $('#sourceText'), area = $('#photoArea');
   const inputs = all('#modal .fields input');
-  const [camera, album, voice, scan, reset, distribute, paste, apply] = all('#modal .actions button, #modal .primary');
+  const [camera, album, scan, reset, distribute, paste, apply] = all('#modal .actions button, #modal .primary');
   const alive = () => modal.open && status.isConnected && cur === target;
-  let selected = 0, recognizer, photoSession = 0;
+  let selected = 0, photoSession = 0;
   const say = (text) => { status.textContent = text; };
   function select(i) {
     selected = i;
@@ -106,68 +100,9 @@ function captureRow(groupIndex, rowIndex) {
   };
   function receive(text) {
     if (!alive()) return;
-    distribute.disabled = paste.disabled = false;
     source.value = text.trim();
-    say(source.value ? '请先核对原文，再选择分配方式。' : '没有识别到文字。可重新框选、语音输入或对照照片手填。');
+    say(source.value ? '请先核对原文，再选择分配方式。' : '没有识别到文字。可重新框选或对照照片手填。');
   }
-  const verify = $('#voiceCheck button');
-  function listen(again) {
-    const before = again ? source.value : '';
-    const id = uid();
-    const done = (text, error) => {
-      if (captureVoice?.id !== id) return;
-      captureVoice = null;
-      voice.disabled = verify.disabled = false;
-      if (!alive()) return;
-      if (!text) return say(error || '没有识别到读数，请检查权限或重新录音。');
-      const values = readingTokens(text);
-      const first = readingTokens(before);
-      $('#voiceCheck').hidden = false;
-      const result = $('#voiceCheck small');
-      if (again) {
-        distribute.disabled = paste.disabled = false;
-        const same = first.length === 1 && values.length === 1 && first[0] === values[0];
-        result.textContent = '复读原文　' + text;
-        if (!same) {
-          distribute.disabled = paste.disabled = true;
-          source.oninput = () => {
-            distribute.disabled = paste.disabled = false;
-            $('#voiceCheck').hidden = true;
-          };
-        }
-        say(same ? '两次均识别为 ' + values[0] + '，仍请对照仪器。' :
-          '两次读数未能确认一致。保留首次原文，请手动核对。');
-      } else {
-        receive(text);
-        result.textContent = values.length ? '候选读数　' + values.join('、') : '请手动修正原文。';
-      }
-    };
-    if (!again) {
-      distribute.disabled = paste.disabled = false;
-      source.value = '';
-      $('#voiceCheck').hidden = true;
-    }
-    captureVoice = { id, accept: done };
-    voice.disabled = verify.disabled = true;
-    say('请说出读数…');
-    try {
-      if (window.Native?.dictate) return Native.dictate(id);
-      const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!Speech) return done('');
-      recognizer = new Speech();
-      recognizer.lang = 'zh-CN';
-      recognizer.onresult = (e) => done(e.results[0][0].transcript);
-      recognizer.onerror = recognizer.onend = () => done('');
-      recognizer.start();
-    } catch { done(''); }
-  };
-  voice.onclick = () => listen(false);
-  verify.onclick = () => listen(true);
-  source.oninput = () => { $('#voiceCheck').hidden = true; };
-  modal.addEventListener('close', () => {
-    if (captureVoice && !status.isConnected) captureVoice = null;
-    recognizer?.abort();
-  }, { once: true });
   camera.onclick = () => choose(true);
   album.onclick = () => choose(false);
   function choose(takePhoto) {
@@ -190,7 +125,6 @@ function captureRow(groupIndex, rowIndex) {
         original.height = canvas.height;
         original.getContext('2d').drawImage(canvas, 0, 0);
         area.hidden = false;
-        $('#voiceCheck').hidden = true;
         source.value = '';
         let start, rect;
         const point = (e) => {
@@ -350,4 +284,107 @@ function batchEntry(index) {
     refresh();
     toast('已填入 ' + changes.size + ' 个读数');
   };
+}
+
+// Numeric entry uses the same projected rows as the editable form, so hidden
+// comparisons and derived values cannot become targets when advancing.
+function keypad(groupIndex, startRow) {
+  const target = cur, group = active(target)[groupIndex];
+  const columns = group.heads.map((_, j) => j)
+    .filter(j => j > 0 && !group.rows[startRow][j].startsWith('='));
+  const preferred = group.id === 'dc' ? columns.find(j => group.heads[j].startsWith('实测')) : null;
+  let row = startRow, col = preferred || columns.find(j => !filled(target.v[group.rows[row][j]])) || columns[0];
+  let typed = '', first = null, previous = '';
+  const keys = ['7','8','9','⌫','4','5','6','清空','1','2','3','±','.','0','>','<'];
+  pop('读数快填', `
+    <div class="padMeta"><span>${esc(group.title)}</span><span id="padCount"></span></div>
+    <div id="padRow"></div>
+    <label class="padColumn"><span>填写栏</span>
+      <select id="padCol">${columns.map(j => `<option value="${j}">${esc(group.heads[j])}</option>`).join('')}</select>
+    </label>
+    <div class="padPrefs">
+      <label><input id="downColumn" type="checkbox" ${preferred ? 'checked' : ''}>沿同列填写</label>
+      <label><input id="repeatRead" type="checkbox">复输核对</label>
+    </div>
+    <div class="readout"><small id="padHint"></small><output id="padValue"></output></div>
+    <div role="status" id="padStatus"></div>
+    <div class="keyGrid">${keys.map((s,i) => btn(s,'', i%4===3 || i>=14 ? 'symbol' : '')).join('')}</div>
+    <div class="padActions">${btn('跳过','')}${btn('保存并下一格','','primary')}</div>`, 'padPanel');
+  const pick = $('#padCol'), down = $('#downColumn'), repeat = $('#repeatRead');
+  const [skip, submit] = all('.padActions button');
+  for (const button of [skip, submit]) button.removeAttribute('aria-label');
+  const key = () => group.rows[row][col];
+  const next = () => {
+    const j = columns.indexOf(col);
+    if (!down.checked && j+1 < columns.length) return [row,columns[j+1]];
+    if (row+1 < group.rows.length) return [row+1,down.checked ? col : columns[0]];
+    return null;
+  };
+  function show(message = '') {
+    const old = target.v[key()];
+    pick.value = String(col);
+    pick.disabled = repeat.disabled = Boolean(typed) || first !== null;
+    $('#padRow').textContent = group.rows[row][0];
+    $('#padCount').textContent = (row+1) + ' / ' + group.rows.length;
+    $('#padHint').textContent = first !== null ? '请重新读表，再输一次' :
+      filled(old) ? '原值 ' + old : repeat.checked ? '首次输入' : '本次读数';
+    $('#padValue').textContent = typed || '—';
+    $('#padStatus').textContent = message || previous || '核对测点、单位和小数点后保存。';
+    $('#padStatus').classList.toggle('mismatch', Boolean(message));
+    skip.textContent = first !== null || typed ? '重填' : next() ? '跳过' : '完成';
+    submit.textContent = first !== null ? '核对并保存' :
+      repeat.checked ? '再次输入' : next() ? '保存并下一格' : '保存并完成';
+    submit.disabled = !/^(?:[<>]|-)?\d+(?:\.\d+)?$/.test(typed);
+  }
+  function advance() {
+    const pos = next();
+    typed = ''; first = null;
+    if (!pos) {
+      modal.close();
+      if (previous) toast(previous);
+      return;
+    }
+    [row,col] = pos;
+    show();
+  }
+  function press(s) {
+    if (s==='清空') typed='';
+    else if (s==='⌫') typed=typed.slice(0,-1);
+    else if (['>','<','±'].includes(s)) {
+      const sign=s==='±'?'-':s;
+      typed=(typed.startsWith(sign)?'':sign)+typed.replace(/^[<>-]/,'');
+    } else if (s==='.') {
+      if (!typed.includes('.')) typed+=(/\d$/.test(typed)?'':'0')+'.';
+    } else if (typed.length<24) typed+=s;
+    show();
+  }
+  pick.onchange = () => { col=Number(pick.value); show(); };
+  repeat.onchange = down.onchange = () => show();
+  all('.keyGrid button').forEach((el,i) => { el.onclick = () => press(keys[i]); });
+  skip.onclick = () => {
+    if (!typed && first===null) return advance();
+    typed=''; first=null; show();
+  };
+  submit.onclick = () => {
+    if (submit.disabled || target!==cur) return;
+    if (repeat.checked && first===null) {
+      first=typed; typed=''; show(); return;
+    }
+    if (first!==null && typed!==first) {
+      first=null; typed=''; show('两次输入不一致，未保存。请重新读表。'); return;
+    }
+    const k=key(), old=target.v[k];
+    if (filled(old) && old!==typed && !confirm('将原值 '+old+' 改为 '+typed+'？')) return;
+    if (old!==typed) {
+      target.v[k]=typed;
+      invalidate();
+      save();
+      for (const el of all('#stage .measure input')) if (el.dataset.key===k) el.value=typed;
+      refresh();
+    }
+    if (storageError) return show('本机保存失败，请先备份。');
+    previous='已保存　'+group.rows[row][0]+' · '+group.heads[col]+'　'+typed;
+    advance();
+  };
+  show();
 }

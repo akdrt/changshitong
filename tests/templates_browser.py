@@ -2,7 +2,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz, os
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.2.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.3.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')
@@ -11,7 +11,7 @@ with sync_playwright() as p:
  page.on('dialog',lambda d: d.accept() if d.type=='confirm' else (errors.append(d.message),d.dismiss()))
  ev=page.evaluate
  if (out/'FieldTest-2.0.html').exists():
-  page.goto(url.replace('2.2','2.0'))
+  page.goto(url.replace('2.3','2.0'))
   ev("create('ct');cur.v.unit='旧版测试';cur.v.w0A0='1510';save()")
  page.goto(url);page.context.set_offline(True)
  if (out/'FieldTest-2.0.html').exists():assert ev("db.records[0].v.w0A0")== '1510'

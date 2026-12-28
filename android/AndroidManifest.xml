@@ -1,8 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.changshitong.fieldbook" android:versionName="2.2.0" android:versionCode="20200">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.changshitong.fieldbook" android:versionName="2.3.0" android:versionCode="20300">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
- <uses-permission android:name="android.permission.RECORD_AUDIO"/>
- <uses-feature android:name="android.hardware.microphone" android:required="false"/>
- <application android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="场试通" android:allowBackup="false" android:icon="@drawable/icon" android:usesCleartextTraffic="false">
+ <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="场试通" android:allowBackup="false" android:icon="@drawable/icon" android:usesCleartextTraffic="false">
   <provider android:name=".Photo" android:authorities="cn.changshitong.fieldbook.photo" android:exported="false" android:grantUriPermissions="true"/>
   <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|uiMode">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

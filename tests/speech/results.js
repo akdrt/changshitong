@@ -2,6 +2,9 @@ const fs = require('fs'),vm=require('vm'),assert = require('assert/strict');
 const parse=vm.runInNewContext(fs.readFileSync('capture.js','utf8')+';readingTokens');
 const out=[];
 for(const [file,title,expected] of [
+  ['retest-normal','复测 · 原模型',[[26,6,28],[26,8,26]]],
+  ['retest-digits','复测 · 数字词表',[[30,24,6],[30,20,10]]],
+  ['retest-tuned','复测 · 调整空白符',[[32,22,6],[31,21,8]]],
   ['verify','直接报数',[[19,11,30],[23,10,27]]],
   ['context','带提示语',[[30,8,22],[41,3,16]]],
 ]){
