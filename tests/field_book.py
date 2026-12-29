@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,os,json
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.8.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.9.html')
 cases=[r for file in ('test.json','Examples.json') for r in json.loads((out/file).read_text())['records']]
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])

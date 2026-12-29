@@ -166,7 +166,9 @@ function inspect(r) {
   if (!gb && on('core') && ['油浸式', 'SF₆'].includes(v.cooltype))
     for (let i = 1; i <= 2; i++) limit('core' + i + '_1', '铁心或夹件接地电流 (mA)', 0, 100, 'DL 表5、表7');
   // Consistency checks are independent of equipment acceptance limits.
-  const issues = [];
+  const issues = [], required = [];
+  // Conditions needed before signing off a passing result. Drafts stay exportable.
+  const requireForPass = msg => { if(!required.includes(msg)) required.push(msg); };
   function issue(key, text, level = 'review') {
     if (outOfScope && key!=='system') return;
     emit(key, text, level, true);
@@ -250,11 +252,20 @@ function inspect(r) {
     if (on('oilBreak')) {
       const electrode=v.oilElectrode==='GB/T 507 平板电极' || (!gb && v.oilElectrode==='GB/T 507 其他电极');
       const applicable=breakdown && electrode;
+      const missing = [];
+      if (!u) missing.push('所属设备电压等级');
+      else if (idx<0) missing.push('表内电压档');
+      if (k==='tr' && !v.cooltype) missing.push('变压器类型');
+      if (!v.oilStage) missing.push('油样状态');
+      if (!v.oilElectrode) missing.push('试验电极');
+      if (missing.length) note('击穿电压缺少'+missing.join('、')+'，可先记录读数。');
       note(applicable ? ref+'，六次击穿电压算术均值 ≥'+breakdown+' kV。'
         : '击穿电压请核对所属设备等级、变压器油状态及 GB/T 507 试验电极。GB 表19.0.1 仅按投运前平板电极比较。');
       for(const [label,...keys] of rows.find(g=>g.id==='oilBreak').rows) {
         const values=keys.slice(0,6).map(n);
         if (!keys.slice(0,6).some(yes))continue;
+        if (missing.length) requireForPass('请补全'+missing.join('、'));
+        if (!values.every(x=>x>0)) requireForPass(label+'需六次有效的击穿电压读数');
         if (!applicable)issue(keys[6],label+' 未匹配击穿电压判据，请核对电压、油样和电极。');
         else if (values.every(x=>x>0)) {
           const mean=values.reduce((a,b)=>a+b,0)/6;
@@ -404,10 +415,30 @@ function inspect(r) {
   }
   if (on('ir') && gb && u > 0 && n('megger') !== (u < 1 ? 500 : u <= 35 ? 2500 : 5000))
     emit('megger', '核对兆欧表电压，GB 20.0.3 对应 ' + (u < 1 ? 500 : u <= 35 ? 2500 : 5000) + ' V');
+  if (on('wholeTime')) {
+    for (const [name,key] of rows.find(g=>g.id==='wholeTime').rows) {
+      if (!yes(key)) continue;
+      const value=n(key);
+      if (value===null || value<0 || (!key.endsWith('Diff') && value===0))
+        issue(key,name+'读数无效，请按 ms 核对。','warn');
+    }
+    if (yes('wholeUnknownDiff'))
+      issue('wholeUnknownDiff','同期性未注明分合闸，保留原值，不参与分相计算。');
+  }
   if (on('timing'))
-    for (const p of ['cl', 'op']) {
-      const a = ABC.map((c) => n(p + c));
-      if (a.every((x) => x !== null)) calc[p + 'Diff'] = trimNum(Math.max(...a) - Math.min(...a));
+    for (const [p,label,reported] of [['cl','合闸','wholeCloseDiff'],['op','分闸','wholeOpenDiff']]) {
+      const keys=ABC.map(c=>p+c);
+      const present=keys.filter(yes);
+      if (!present.length) continue;
+      const invalid=present.filter(key=>!(n(key)>0));
+      for (const key of invalid) issue(key,label+'时间应为正数 (ms)','warn');
+      if (present.length!==3) issue(present[0],label+'缺少分相读数，无法计算同期差。原件只列整机时间时请使用整机项目。');
+      if (invalid.length || present.length!==3) continue;
+      const a=keys.map(n);
+      const diff=trimNum(Math.max(...a)-Math.min(...a));
+      calc[p+'Diff']=diff;
+      if (on('wholeTime') && yes(reported) && n(reported)!==null && n(reported)!==Number(diff))
+        issue(reported,label+'同期差原始读数 '+v[reported]+' ms，与三相计算值 '+diff+' ms 不同，请核实精度和试验次数。');
     }
   if (on('coil'))
     for (let i = 0; i < 3; i++) {
@@ -488,8 +519,45 @@ function inspect(r) {
         issue(keys[2],label + ' 计算电容变化率需要同一单元的正初值和正实测值。');
     }
   }
+  let hasSymbols=false;
+  for (const g of rows) for (const row of g.rows) {
+    row.forEach((key,i)=>{
+      if (!isIRCell(g,row,i) || !meterSymbol(v[key])) return;
+      hasSymbols=true;
+      emit(key,row[0]+' · '+g.heads[i]+' 原示值 '+v[key]+'，请核对接线、量程和仪表说明。不能作为精确阻值。');
+    });
+  }
+  if (hasSymbols && !(n('irRange')>0)) {
+    const msg='请在设备铭牌补录绝缘电阻量程上限 (MΩ)。';
+    issue('irRange',msg);
+    requireForPass('补录绝缘电阻量程上限 (MΩ)');
+  }
+  if (yes('irRange') && !(n('irRange')>0) && hasIRFields(r))
+    issue('irRange','绝缘电阻量程上限应为正数 (MΩ)。','warn');
   for (const t of r.tools)
     if (t.due && v.date && t.due < v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');
   if(outOfScope) voltageNotes.length=1;
-  return { calc, items, byKey, issues, voltageNotes, warnings: items.filter((o) => o.level === 'warn') };
+  return { calc, items, byKey, issues, required, voltageNotes, warnings: items.filter((o) => o.level === 'warn') };
+}
+
+function passBlockers(r, result=inspect(r)) {
+  const v=r.v, missing=[...result.required];
+  if (!v.unit?.trim() || !v.location?.trim() || !v.tester?.trim() || !v.date)
+    missing.push('补全场站、安装部位、试验日期和试验人员');
+  if (specialist[r.type] && !v.basis?.trim()) missing.push('填写专项试验依据');
+  const groups=active(r);
+  if (!groups.length || groups.some(g=>!g.rows.some(row=>row.slice(1).some(key=>
+    !key.startsWith('=') && (g.id!=='dc'||key.startsWith('Rd_')) && filled(v[key]) && v[key].trim()!=='/'))))
+    missing.push('填写或取消空白项目');
+  if (result.warnings.length) missing.push('有异常读数，请先处理');
+  if (result.items.some(i=>i.level==='review')) {
+    if (!v.reviewReason?.trim() || v.reviewReason.trim()==='/') missing.push('填写复核依据与处理意见');
+    if (!v.review?.trim() || v.review.trim()==='/') missing.push('填写审核人员');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.reviewDate||'') ||
+        !Number.isFinite(Date.parse(v.reviewDate)) ||
+        new Date(v.reviewDate).toISOString().slice(0,10)!==v.reviewDate)
+      missing.push('填写有效审核日期');
+    else if (v.date && v.reviewDate<v.date) missing.push('审核日期不能早于试验日期');
+  }
+  return missing;
 }

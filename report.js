@@ -11,6 +11,7 @@ function fixedReason(r) {
     form = forms[k];
   if (v.layout === '金华组合版') return '手动选择';
   if (!form) return '按所选设备组合';
+  if (filled(v.reviewReason)) return '组合版保留复核依据与处理意见';
   if (k==='box' && voltageNumber(v.system)!==35) return '长兴开关底版仅限已确认的 35 kV 设备';
   if (v.nature !== '预防性试验') return '试验依据发生变化';
   const base = defaultGroups[k].split(' ');
@@ -246,7 +247,10 @@ function series(r) {
     };
     if (notes[g.id]) sections.at(-1).note = notes[g.id];
     if (g.id === 'timing' && (calc.clDiff || calc.opDiff))
-      add('同期性', ['合闸同期差 (ms)', '分闸同期差 (ms)'], [[calc.clDiff, calc.opDiff]]);
+      {
+        const diffs=[['合闸同期差 (ms)',calc.clDiff],['分闸同期差 (ms)',calc.opDiff]].filter(a=>filled(a[1]));
+        add('同期性（三相计算）',diffs.map(a=>a[0]),[diffs.map(a=>a[1])]);
+      }
   }
   pairs('试验记录', [
     ['试验环境', [v.weather, climate(v)].filter(Boolean).join(' ')],
@@ -261,6 +265,7 @@ function series(r) {
     ['设备名称', '规格型号', '设备编号', '有效日期'],
     toolsUsed(r).map((a) => ['tool', 'spec', 'number', 'due'].map((key) => a[key])),
   );
+  if (v.reviewReason?.trim()) add('复核依据与处理意见',null,[[v.reviewReason]]);
   add(
     '试验结论',
     null,

@@ -44,7 +44,7 @@ def write(r, c, value, bg, fg, size=11, bold=False, left=False):
     cell.alignment = Alignment(horizontal='left' if left else 'center', vertical='center',wrap_text=True,indent=int(left))
 
 for r, title in enumerate([
-    f'场试通 2.8   /   电压分档核查   ·   {len(rows)} 组模拟输入，软件输出均与测试预期相符',
+    f'场试通 2.9   /   电压分档核查   ·   {len(rows)} 组模拟输入，软件输出均与测试预期相符',
     'DL/T 596—2021 预防性试验   ·   GB 50150—2016 交接试验   |   筛选设备和项目可对比不同等级的边界。空白电压表示该例未提供该字段。',
     '每行只核对一个测点或条件。告警和待复核均可能是预期结果。模拟值仅用于软件测试，现场须核对标准原文、设备资料及试验条件。'
 ],1):

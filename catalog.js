@@ -118,6 +118,8 @@ const labels = {
   rh: '相对湿度 (%)',
   weather: '天气',
   tester: '试验人员',
+  reviewReason: '复核依据与处理意见',
+  irRange: '绝缘电阻量程上限 (MΩ)',
   review: '审核人员',
   reviewDate: '审核日期',
   cycle: '要求试验周期',
@@ -242,7 +244,7 @@ function plate(r) {
     if (r.on.includes('oilBreak')) keys.push('oilElectrode');
   }
   if (r.type === 'tr' && r.v.connection === '其他') keys.push('customGroup', 'windings');
-  return [...keys, 'megger', 'plateNote'].filter(
+  return [...keys, 'megger', ...(hasIRFields(r)?['irRange']:[]), 'plateNote'].filter(
     (key) => (key !== 'tempF' || useReference(r.v, 'factory')) &&
       (key !== 'tempP' || useReference(r.v, 'previous')),
   );
@@ -285,6 +287,18 @@ function parts(v) {
     i,
   }));
 }
+// Terminal IDs follow the original AB/BC/CA storage order, including historical readings.
+function dcPairs(v,side) {
+  if (side.neutral) return [['A-O',0],['B-O',1],['C-O',2]];
+  return v.dcOrder==='AC' ? [['A-B',0],['A-C',2],['B-C',1]] : [['A-B',0],['B-C',1],['C-A',2]];
+}
+function isIRCell(g,row,i) {
+  return i>0 && !row[i].startsWith('=') && /MΩ(?!\s*\/)/.test(g.heads[i]+' '+row[0]);
+}
+function hasIRFields(r) {
+  return active(r).some(g=>g.rows.some(row=>row.some((_,i)=>isIRCell(g,row,i))));
+}
+const meterSymbol = value => /^(?:∞|OL|O\.L\.?|超量程)$/i.test(String(value||'').trim());
 function groups(r) {
   const { type: k, v } = r,
     out = [];
@@ -319,6 +333,15 @@ function groups(r) {
       ['功能检查', '是否正常'],
       checks.secondary.map((s, i) => [s, 'check' + i]),
     );
+  const phaseTiming = () =>
+      tri('timing', '分相动作时间、弹跳及同期性', [
+        ['cl', '合闸 (ms)'],
+        ['bounce', '弹跳 (ms)'],
+        ['op', '分闸 (ms)'],
+        ['clSpeed', '合闸速度 (m/s)'],
+        ['opSpeed', '分闸速度 (m/s)'],
+        ['limitBounce', '厂家弹跳上限 (ms)'],
+      ]);
   const loop = () =>
     tri('loop', '导电回路电阻', [
       ['current', '试验电流 (A)'],
@@ -414,7 +437,7 @@ function groups(r) {
     for (const p of sides)
       for (const tap of p.taps) {
         const prefix = 'd_' + p.i + '_' + p.code + '_' + encodeURIComponent(tap) + '_';
-        (p.neutral ? ['A-O', 'B-O', 'C-O'] : ['A-B', 'B-C', 'C-A']).forEach((c, i) =>
+        dcPairs(v,p).forEach(([c,i]) =>
           rows.push([
             p.label + ' ' + tap + ' ' + (p.i ? c.toLowerCase() : c),
             ...['F', 'P', 'R', '=T', '=E', '=D'].map((a) => a + prefix + i),
@@ -579,14 +602,7 @@ function groups(r) {
       'C相断口',
     ]);
     if (k !== 'fuse') {
-      tri('timing', '分合闸时间、弹跳及同期性', [
-        ['cl', '合闸 (ms)'],
-        ['bounce', '弹跳 (ms)'],
-        ['op', '分闸 (ms)'],
-        ['clSpeed', '合闸速度 (m/s)'],
-        ['opSpeed', '分闸速度 (m/s)'],
-        ['limitBounce', '厂家弹跳上限 (ms)'],
-      ]);
+      phaseTiming();
       grid('coil', '线圈绝缘电阻及直流电阻', '项目|绝缘 (MΩ)|出厂 (Ω)|实测 (Ω)|厂家上限 (Ω)', [
         '分闸线圈',
         '合闸线圈',
@@ -706,6 +722,15 @@ function groups(r) {
       ]);
     if (k === 'bus') loop();
     pd();
+  }
+  if (k==='box') loop();
+  if (['box','rmu'].includes(k)) phaseTiming();
+  if (['vcb','sf','load','iso','gis','box','rmu'].includes(k)) {
+    group('wholeTime','整机分合闸时间与同期性',['测量项目','原始读数 (ms)'],[
+      ['整机合闸时间','wholeClose'],['整机分闸时间','wholeOpen'],
+      ['合闸同期差','wholeCloseDiff'],['分闸同期差','wholeOpenDiff'],
+      ['同期性（未注明分合）','wholeUnknownDiff'],
+    ],'按原始记录填写。未区分分合闸的同期性只填最后一项，不能推算各相时间。');
   }
   if (!specialist[k]) extensionGroups(r, out);
   list('visual', '外观与红外测温', ['外观、接线与接地', '红外测温及异常点', '附件及标识']);

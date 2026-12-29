@@ -96,7 +96,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.8 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 2.9 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -216,8 +216,10 @@ const rid = (id) => db.records.find((r) => r.id === id);
 function recordLine(r, select = false) {
   const id = r.id,
     { v } = r,
-    n = inspect(r).warnings.length;
-  return `<div class="record">${select ? `<input aria-label="选择记录" type="checkbox" ${selected.has(id) ? 'checked' : ''} onchange="choose('${id}',this.checked)">` : glyph(r.type)}<button class="grow" onclick="${select ? 'this.previousElementSibling.click()' : `edit('${id}')`}">${esc(v.location || kinds[r.type])}<small>${select?'<span class="bookIndex" data-id="'+id+'"></span>':''}${esc([v.unit, v.location ? kinds[r.type] : '', voltageText(r), v.date].filter(Boolean).join(' · '))}</small></button><small class="${n ? 'warn' : ''}">${n ? n + ' 项异常' : esc(v.verdict)}</small>${select ? '' : btn('更多', `menu('${id}')`, 'icon', 'more')}</div>`;
+    result = inspect(r),
+    n = result.warnings.length,
+    status = v.verdict==='合格' && passBlockers(r,result).length ? '待复核' : v.verdict;
+  return `<div class="record">${select ? `<input aria-label="选择记录" type="checkbox" ${selected.has(id) ? 'checked' : ''} onchange="choose('${id}',this.checked)">` : glyph(r.type)}<button class="grow" onclick="${select ? 'this.previousElementSibling.click()' : `edit('${id}')`}">${esc(v.location || kinds[r.type])}<small>${select?'<span class="bookIndex" data-id="'+id+'"></span>':''}${esc([v.unit, v.location ? kinds[r.type] : '', voltageText(r), v.date].filter(Boolean).join(' · '))}</small></button><small class="${n ? 'warn' : ''}">${n ? n + ' 项异常' : esc(status)}</small>${select ? '' : btn('更多', `menu('${id}')`, 'icon', 'more')}</div>`;
 }
 function menu(id) {
   pop(
@@ -240,6 +242,7 @@ function duplicate(id) {
   a.on = [...r.on];
   for (const k of [
     ...plate(r),
+    'dcOrder',
     'omit_factory',
     'omit_previous',
     'unit',
@@ -249,7 +252,7 @@ function duplicate(id) {
     'count',
     ...range(5).flatMap((i) => ['term', 'ratio', 'va', 'class'].map((p) => p + i)),
   ])
-    if (r.v[k] && !['serial', 'tempR', 'tempP'].includes(k)) a.v[k] = r.v[k];
+    if (r.v[k] && !['serial', 'tempR', 'tempP', 'irRange','oilStage','oilElectrode','absTemp','lossTemp','lossVoltage'].includes(k)) a.v[k] = r.v[k];
   start(a);
 }
 function create(type, ids) {
@@ -276,14 +279,14 @@ function input(k, obj = cur.v, label = labels[k], bind = 'v', wide = false, plac
   const v = esc(obj[k]),
     attrs = `data-key="${esc(k)}" data-bind="${bind}"`;
   const control = choices[k]
-    ? `<select ${attrs}>${['nature', 'layout', 'count', 'verdict'].includes(k) ? '' : '<option value="">请选择</option>'}${choices[k].map((s) => `<option ${s === obj[k] ? 'selected' : ''}>${s}</option>`).join('')}</select>`
-    : ['note', 'summary', 'plateNote'].includes(k)
+    ? `<select ${attrs}>${['nature', 'layout', 'count', 'verdict'].includes(k) ? '' : '<option value="">请选择</option>'}${choices[k].map((s) => `<option value="${esc(s)}" ${s === obj[k] ? 'selected' : ''}>${s}</option>`).join('')}</select>`
+    : ['note', 'summary', 'plateNote', 'reviewReason'].includes(k)
       ? `<textarea ${attrs} rows="2" maxlength="480">${v}</textarea>`
       : `<input ${attrs} type="${['date', 'reviewDate', 'due', 'last'].includes(k) ? 'date' : 'text'}" maxlength="120" value="${v}" placeholder="${esc(placeholder)}">`;
   return `<label class="${wide ? 'wide' : ''}">${esc(label || k)}${control}</label>`;
 }
 const fields = (keys, obj = cur.v, bind = 'v') =>
-  `<div class="fields">${keys.map((key) => input(key, obj, labels[key], bind, ['unit', 'location', 'note', 'basis', 'plateNote', 'tap'].includes(key))).join('')}</div>`;
+  `<div class="fields">${keys.map((key) => input(key, obj, labels[key], bind, ['unit', 'location', 'note', 'reviewReason', 'basis', 'plateNote', 'tap'].includes(key))).join('')}</div>`;
 function goto(i, keep = false) {
   const pos = window.scrollY;
   step = i;
@@ -448,21 +451,48 @@ function voltageSummary(r) {
   if(!info.length && !systemTypes.has(r.type))return '';
   return `<div class="info"><div class="spread"><b>${esc([r.v.nature,voltageText(r)||'电压等级未填'].join(' · '))}</b>${btn('核对铭牌','goto(1)','tint')}</div>${info.map(s=>'<p>'+esc(s)+'</p>').join('')}</div>`;
 }
+function setDcOrder(value) {
+  cur.v.dcOrder=value;
+  const open=all('#stage details').map(el=>el.open);
+  save();
+  goto(2,true);
+  all('#stage details').forEach((el,i)=>el.open=open[i]);
+}
+function addWholeTime() {
+  const phase=active(cur).find(g=>g.id==='timing');
+  if (phase && !phase.rows.some(row=>hasRow(cur.v,row))) cur.on=cur.on.filter(id=>id!=='timing');
+  if (!cur.on.includes('wholeTime')) cur.on.push('wholeTime');
+  invalidate();
+  save();
+  goto(2);
+  const detail=$('#statuswholeTime').closest('details');
+  detail.open=true;
+  detail.scrollIntoView({block:'start'});
+}
+function projectOptions(g) {
+  if (g.id==='timing' && !cur.on.includes('wholeTime'))
+    return '<p>只有整机数据时，请单独记录，勿填入 A 相。</p>'+btn('录入整机时间与同期性','addWholeTime()','tint');
+  if (g.id==='dc' && parts(cur.v).some(p=>!p.neutral))
+    return `<label class="mt">线间端子顺序<select id="dcOrder" onchange="setDcOrder(this.value)"><option value="CA">AB、BC、CA</option><option value="AC" ${cur.v.dcOrder==='AC'?'selected':''}>AB、AC、BC</option></select></label>
+      <small>切换顺序时，已有读数跟随端子。相对中性点的顺序保持不变。</small>`;
+  return '';
+}
 function tests() {
   let gs = active(cur);
-  const rowInput = (key, title) =>
-    `<label>${esc(title)}<input data-bind="v" data-key="${esc(key)}" maxlength="80" ${key.startsWith('=') ? 'readonly placeholder="自动"' : ''} value="${esc(cur.v[key])}"></label>`;
+  const rowInput = (key, title, ir) =>
+    `<label>${esc(title)}<input data-bind="v" data-key="${esc(key)}" ${ir?'list="meterSymbols"':''} maxlength="80" ${key.startsWith('=') ? 'readonly placeholder="自动"' : ''} value="${esc(cur.v[key])}"></label>`;
   return (
     `<div class="spread section"><h2>已选 ${gs.length} 项</h2>${btn('选择项目', 'chooseTests()', 'tint', 'plus')}</div><p>可从“选择项目”切换组合或增减项目。空白项目不导出。</p>` +
     voltageSummary(cur) + comparisonOptions(referenceKinds(cur)) +
+    (hasIRFields(cur)?'<datalist id="meterSymbols"><option value="∞"></option><option value="OL"></option><option value="超量程"></option></datalist><small>绝缘电阻可按仪表原样填写 ∞、OL 或超量程。量程上限在设备铭牌中填写。</small>':'') +
     gs
       .map(
         (
           g,
           i,
         ) => `<details ${i === 0 ? 'open' : ''}><summary><span class="grow">${esc(g.title)}</span><small id="status${g.id}"></small></summary>
- ${g.hint ? `<p class="info">${esc(g.hint)}</p>` : ''}${!g.rows.length ? btn('请先补全铭牌', 'goto(1)') : `<div class="actions">${btn('批量录入', 'batchEntry('+i+')', 'tint')}${btn('导入数据', 'importReadings('+i+')', '')}</div>`}
- ${g.rows.map(([label, ...cols], jRow) => `<div class="measure ${cols.length === 1 ? 'single' : cols.length === 2 || cols.length === 4 ? 'two' : ''}"><strong class="spread"><span>${esc(label)}</span>${cols.every(key => key.startsWith('=')) ? '<small>自动计算</small>' : `<span class="rowTools">${btn('拍照', `captureRow(${i},${jRow})`, 'capture')}${btn('快填', `keypad(${i},${jRow})`, 'capture tint')}</span>`}</strong>${cols.map((key, j) => rowInput(key, g.heads[j + 1])).join('')}</div>`).join('')}<div id="results${g.id}"></div></details>`,
+ ${projectOptions(g)}${g.hint ? `<p class="info">${esc(g.hint)}</p>` : ''}${!g.rows.length ? btn('请先补全铭牌', 'goto(1)') : `<div class="actions">${btn('批量录入', 'batchEntry('+i+')', 'tint')}${btn('导入数据', 'importReadings('+i+')', '')}</div>`}
+ ${g.rows.map(([label, ...cols], jRow) => `<div class="measure ${cols.length === 1 ? 'single' : cols.length === 2 || cols.length === 4 ? 'two' : ''}"><strong class="spread"><span>${esc(label)}</span>${cols.every(key => key.startsWith('=')) ? '<small>自动计算</small>' : `<span class="rowTools">${btn('拍照', `captureRow(${i},${jRow})`, 'capture')}${btn('快填', `keypad(${i},${jRow})`, 'capture tint')}</span>`}</strong>${cols.map((key, j) => rowInput(key, g.heads[j + 1], isIRCell(g,g.rows[jRow],j+1))).join('')}</div>`).join('')}<div id="results${g.id}"></div></details>`,
       )
       .join('') +
     panel(
@@ -518,6 +548,11 @@ function refresh() {
     });
   }
   if (step === 3) {
+    const blocked=passBlockers(cur,a);
+    const status=$('#passStatus'), verdict=$('[data-key="verdict"]');
+    verdict.querySelector('option[value="合格"]').disabled=blocked.length>0;
+    status.hidden=!blocked.length;
+    status.textContent=blocked.length?'选择合格前，请'+blocked.join('、')+'。':'';
     const reason = fixedReason(cur);
     $('#mode').textContent = reason
       ? '金华组合版 · ' + reason
@@ -561,7 +596,8 @@ function reviewPage() {
       `<p>${a.warnings.length} 项异常　${rest.length - a.warnings.length} 项需复核　${ok.length} 项在范围内</p><div class="notice">${skipped.length ? skipped.join('、') + '已关闭，相关比较未执行。' : ''}仅核对部分数值条件。未列出的读数、厂家要求、试验条件和项目完整性需人工复核。范围内不代表设备合格。</div>${missing.length ? `<p>空白项目将略去：${esc(missing.join('、'))}</p>` : ''}${rulesHTML(rest)}${ok.length ? `<details><summary>查看范围内的核查项</summary>${rulesHTML(ok)}</details>` : ''}`,
     ) +
     panel('分项记录', '<p>点选项目回到异常或未填测点。行数只统计有记录的行，不代表项目已完成。</p>'+projectCheck(a)) +
-    panel('结论与审核', fields(['verdict', 'review', 'reviewDate', 'note'])) +
+    panel('结论与审核', '<p id="passStatus" class="notice" role="status"></p>'+
+      fields(['review','reviewDate',...(rest.some(x=>x.level==='review') || cur.v.reviewReason ? ['reviewReason'] : []),'verdict','note'])) +
     panel(
       '报告格式',
       fields(['layout']) +
@@ -596,7 +632,12 @@ dom.addEventListener('input', (e) => {
     $('#voltageHint').textContent=voltageHint(el.value);
   }
   dest[k] = el.value;
-  if (b !== 'meta' && !['verdict', 'review', 'reviewDate', 'note', 'layout'].includes(k)) invalidate();
+  if (b !== 'meta' && !['verdict','review','reviewDate','reviewReason','note','layout'].includes(k)) invalidate();
+  if (b==='v' && dest.verdict==='合格' && ['review','reviewDate','reviewReason','verdict'].includes(k) && passBlockers(cur).length) {
+    dest.verdict='待复核';
+    if (step===3) $('[data-key="verdict"]').value=dest.verdict;
+    toast('请补全复核信息后重新确认结论');
+  }
   save();
   if (b === 'meta') return;
   if (k === 'nature') $('#ref').textContent = reference();
@@ -662,6 +703,7 @@ function count() {
   const results=rs.map(inspect);
   const n=results.filter(a=>a.warnings.length).length;
   const pending=results.filter(a=>a.issues.length).length;
+  if(rs.some((r,i)=>r.v.verdict==='合格' && passBlockers(r,results[i]).length))warnings.push('原合格结论需要重新复核，请先打开分项记录处理');
   if(pending)warnings.push(pending+' 份有数据一致性提示，请在核查页确认');
   if(rs.some(r=>r.v.verdict==='待复核'))warnings.push('含待复核分项，汇编标记为草稿');
   if(n)warnings.push(n+' 份有异常');
@@ -694,7 +736,7 @@ function library() {
    .join('')}
  <details><summary>自动核查的适用范围</summary><p>按设备及试验性质核对电压等级。额定电压、系统电压和电缆 U₀/U 分开取值。变压器油需确认油样状态及电极，介损需核对温度、结构及测量电压。具体条件和条款见试验项目页。</p><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
  ${panel('本机数据', `<p>已保存 ${db.records.length} 条记录。清除应用数据、卸载或移动 HTML 可能造成记录丢失。定期导出 JSON，妥善保管含现场信息的文件。</p>${btn('备份与恢复', 'backup()', 'tint', 'save')}`)}
- <details><summary>新版模板与适用条件</summary><p>2.8 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.8　离线运行 · Tesseract.js / PDF-lib</p>`;
+ <details><summary>新版模板与适用条件</summary><p>2.9 版收录 49 类设备和专项记录。公开试验表单用于参考列名、测点和组合，扩展项目请按本单位试验方案、仪器说明和产品文件核实。表中的时间点、档位和次数仅供记录，自动计算结果不代表合格。对未覆盖或需要其他标准的项目，请在基本信息中填写补充依据。</p></details> <p>场试通 2.9　离线运行 · Tesseract.js / PDF-lib</p>`;
 }
 function backup() {
   pop(
@@ -819,21 +861,12 @@ function validSet(ids, exporting) {
       alert('无法按长兴原版导出：' + fixedReason(r) + '。请调整数据或选择自动选版。');
       return;
     }
-    if (
-      r.v.verdict === '合格' &&
-      (inspect(r).warnings.length ||
-        !r.v.unit?.trim() ||
-        !r.v.location?.trim() ||
-        !r.v.tester?.trim() ||
-        (specialist[r.type] && !r.v.basis?.trim()) ||
-        active(r).some((g) => !g.rows.some((row) => hasRow(r.v, row))))
-    ) {
-      alert(
-        '请复核 ' +
-          (r.v.location || kinds[r.type]) +
-          ' 的异常或未填项目、运行单位、设备名称、试验依据及试验人员。未解决前请使用待复核结论。',
-      );
-      return;
+    if (r.v.verdict==='合格') {
+      const blocked=passBlockers(r);
+      if (blocked.length) {
+        alert((r.v.location||kinds[r.type])+' 请先复核。'+blocked.join('。')+'。可改为待复核后导出草稿。');
+        return;
+      }
     }
   }
   const issues = exporting ? ledgerIssues(rs).concat(
@@ -1069,10 +1102,12 @@ function rawCSV(rs) {
                 .join(' / '),
             );
         });
+    for (const [key,name] of [['clDiff','合闸同期差'],['opDiff','分闸同期差']])
+      if (filled(calc[key])) row('同期性（三相计算）',name,'ms','',calc[key]);
     toolsUsed(r).forEach((t, i) =>
       Object.entries(t).forEach(([key, val]) => row('试验设备', i + 1, labels[key], val)),
     );
-    for (const key of ['note', 'verdict', 'review', 'reviewDate']) row('试验结论', '', labels[key], v[key]);
+    for (const key of ['note', 'verdict', 'review', 'reviewDate', ...(v.reviewReason?['reviewReason']:[])]) row('试验结论', '', labels[key], v[key]);
   }
   const quote = (x) => {
     let s = String(x ?? '');
@@ -1092,10 +1127,11 @@ function exportRaw(ids) {
   ).catch((e) => alert(e.message));
 }
 function invalidate() {
-  if (cur.v.verdict !== '待复核' || cur.v.review || cur.v.reviewDate) {
+  if (cur.v.verdict !== '待复核' || cur.v.review || cur.v.reviewDate || cur.v.reviewReason) {
     cur.v.verdict = '待复核';
     cur.v.review = '';
     cur.v.reviewDate = '';
+    cur.v.reviewReason = '';
     toast('记录已变更，请重新核查结论');
   }
 }

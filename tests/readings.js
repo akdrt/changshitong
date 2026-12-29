@@ -3,6 +3,15 @@ const code=['checks','catalog','templates','rules','report','readings']
   .map(f=>fs.readFileSync(f+'.js','utf8')).join('\n');
 vm.runInNewContext(code+String.raw`
 const uid=()=>1,localDate=()=>'2026-01-01';
+const ir=fresh('moa');
+ir.on=['ir'];
+const irTable=active(ir)[0];
+const symbols=mapTable(irTable,[[irTable.heads[0],...irTable.heads.slice(1)],[irTable.rows[0][0],'∞','OL','超量程']],ir.v);
+Object.assign(ir.v,Object.fromEntries(symbols.changes));
+assert.equal(ir.v.bodyA,'∞');
+assert.equal(ir.v.bodyB,'OL');
+assert.equal(ir.v.bodyC,'超量程');
+assert.ok(inspect(ir).required.length);
 let count=0;
 for (const type of Object.keys(kinds)) {
   const r=fresh(type);

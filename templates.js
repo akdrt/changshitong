@@ -195,6 +195,7 @@ instruments.push(
   '光伏组串测试仪',
 );
 const templateSets = {
+  box: [['整机时间与回路电阻','wholeTime loop'],['分相时间与回路电阻','timing loop']],
   tr: [
     ['分接变比与联结组别', 'tapVolt vector'],
     ['磁平衡与短路测量', 'balance shortTest'],

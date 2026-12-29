@@ -121,7 +121,7 @@ function captureRow(groupIndex, rowIndex) {
     $('.photoPrefs').classList.toggle('one',!paper);
     $('#modeHelp').textContent=paper?
       '框选同一行，先核对格数。建议对照原图逐格填，空格保留原值。':
-      '一张照片只填当前测点的一个值。请框选主读数，避开量程、单位和副屏，核实小数点。';
+      '每张图只填一个测点。框选主读数，避开量程和副屏，核对时看图复输一次。';
     $('#candidateLabel').textContent=paper?'候选读数 · 用空格分开，缺测位置用 / 占位':'主读数 · 可手动改正';
     distribute.textContent=paper?'按顺序分配':'核对单值';
     distribute.setAttribute('aria-label',distribute.textContent);
@@ -168,16 +168,38 @@ function captureRow(groupIndex, rowIndex) {
       area.hidden=true; $('#proofPhoto').hidden=false;
     }
     preview.innerHTML=changes.map(({key,label,v})=>`<label>${esc(label)}${filled(target.v[key])?'<small>原值 '+esc(target.v[key])+'</small>':''}<input value="${esc(v)}" maxlength="80" placeholder="${paper?'跳过':'必填'}" aria-label="${esc(label)}"></label>`).join('')+
+      (!paper && crop ? '<label class="mt">看原图复输一次<input id="photoRepeat" inputmode="decimal" autocomplete="off" maxlength="80" placeholder="按原图保留小数位"></label><small id="repeatResult" aria-live="polite"></small>' : '')+
       '<label class="chooser"><input id="photoChecked" type="checkbox">已对照照片核对测点、正负号、小数点和单位</label>';
     const checked=$('#photoChecked');
-    checked.onchange=()=>{apply.disabled=!checked.checked;};
-    preview.oninput=e=>{if(e.target!==checked){checked.checked=false;apply.disabled=true;}};
+    const repeat=$('#photoRepeat'), reading=preview.querySelector('input');
+    function syncCheck() {
+      if (repeat) {
+        const same=!!reading.value.trim() && reading.value.trim()===repeat.value.trim();
+        checked.disabled=!same;
+        if(!same) checked.checked=false;
+        const feedback=$('#repeatResult');
+        feedback.textContent=same?'两次一致，请核对测点和单位。':repeat.value.trim()?'两次不一致，请对照原图检查上方读数和复输值。':'复输一致后可确认填入。';
+        feedback.className=repeat.value && !same?'warn':'';
+      }
+      apply.disabled=!checked.checked;
+    }
+    checked.onchange=syncCheck;
+    preview.oninput=e=>{
+      if(e.target===checked)return;
+      checked.checked=false;
+      if(repeat && e.target===reading)repeat.value='';
+      syncCheck();
+    };
+    syncCheck();
     say('待核对 '+changes.length+' 格。请逐项检查下方对应关系。');
     if(manual)preview.scrollIntoView({block:'center'});else modal.scrollTop=modal.scrollHeight;
   };
   apply.onclick=()=>{
     if(!alive()||!$('#photoChecked')?.checked)return;
-    const inputs=all('#pendingReadings input:not([type=checkbox])');
+    const inputs=all('#pendingReadings input:not([type=checkbox]):not(#photoRepeat)');
+    const repeat=$('#photoRepeat');
+    if(!paper && crop && (!repeat || repeat.value.trim()!==inputs[0].value.trim()))
+      return say('请对照原图重新复输。');
     const pairs=changes.map(({key},i)=>[key,inputs[i].value.trim()]).filter(([,v])=>!paper || v);
     if(pairs.some(([,v])=>!/^[-+<>]?\d+(?:\.\d+)?$/.test(v)))return say('请检查下方数字，不能留空或包含单位。');
     const edits=pairs.filter(([key,v])=>v!==target.v[key]);
@@ -423,6 +445,7 @@ function keypad(groupIndex, startRow) {
     </div>
     <div class="readout"><small id="padHint"></small><output id="padValue"></output></div>
     <div role="status" id="padStatus"></div>
+    <div id="padMeter" hidden><button>∞</button><button>OL</button><button>超量程</button></div>
     <div class="keyGrid">${keys.map((s,i) => btn(s,'', i%4===3 || i>=14 ? 'symbol' : '')).join('')}</div>
     <div class="padActions"><button id="undoRead" hidden>撤销</button>${btn('跳过','')}${btn('保存并下一格','','primary')}</div>`, 'padPanel');
   const pick = $('#padCol'), down = $('#downColumn'), repeat = $('#repeatRead');
@@ -437,6 +460,7 @@ function keypad(groupIndex, startRow) {
   };
   function show(message = '') {
     const old = target.v[key()];
+    $('#padMeter').hidden=!isIRCell(group,group.rows[row],col);
     $('#undoRead').hidden = !undo || !!typed || first!==null;
     pick.value = String(col);
     pick.disabled = repeat.disabled = Boolean(typed) || first !== null;
@@ -450,7 +474,7 @@ function keypad(groupIndex, startRow) {
     skip.textContent = first !== null || typed ? '重填' : next() ? '跳过' : '完成';
     submit.textContent = first !== null ? '核对并保存' :
       repeat.checked ? '再次输入' : next() ? '保存并下一格' : '保存并完成';
-    submit.disabled = !/^(?:[<>]|-)?\d+(?:\.\d+)?$/.test(typed);
+    submit.disabled = !(!$('#padMeter').hidden && meterSymbol(typed)) && !/^(?:[<>]|-)?\d+(?:\.\d+)?$/.test(typed);
   }
   function advance() {
     const pos = next();
@@ -464,7 +488,9 @@ function keypad(groupIndex, startRow) {
     show();
   }
   function press(s) {
-    if (s==='清空') typed='';
+    if (meterSymbol(s)) typed=s;
+    else if (s==='清空') typed='';
+    else if (meterSymbol(typed)) typed=s==='⌫'?'':/^[0-9]$/.test(s)?s:'';
     else if (s==='⌫') typed=typed.slice(0,-1);
     else if (['>','<','±'].includes(s)) {
       const sign=s==='±'?'-':s;
@@ -485,6 +511,7 @@ function keypad(groupIndex, startRow) {
   };
   pick.onchange = () => { col=Number(pick.value); show(); };
   repeat.onchange = down.onchange = () => show();
+  all('#padMeter button').forEach(el=>el.onclick=()=>press(el.textContent));
   all('.keyGrid button').forEach((el,i) => { el.onclick = () => press(keys[i]); });
   skip.onclick = () => {
     if (!typed && first===null) return advance();

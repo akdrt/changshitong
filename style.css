@@ -1077,3 +1077,10 @@ hr {
 .levelChoices button { border:1px solid var(--line); border-radius:12px; min-height:42px; padding:5px 0; font-size:14px; white-space:nowrap; }
 .levelChoices button[aria-pressed=true] { border-color:var(--blue); background:var(--tint); color:var(--blue); font-weight:600; }
 .voltageField small {color:var(--soft)}
+
+#passStatus[hidden] { display: none; }
+#stage details { scroll-margin-top: 132px; }
+#pendingReadings #repeatResult { display: block; margin: 6px 0; }
+#pendingReadings .chooser:has(:disabled) { color:var(--soft); }
+#padMeter:not([hidden]) {display:flex;gap:6px;margin:0 0 6px}
+#padMeter button {flex:1;min-height:36px;padding:4px;background:var(--tint);color:var(--blue)}

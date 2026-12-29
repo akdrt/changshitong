@@ -9,15 +9,15 @@ python tools/build.py
 w=$(mktemp -d)
 mkdir -p "$w"/{classes,dex,assets,res/drawable-nodpi}
 cp android/icon.png "$w/res/drawable-nodpi/"
-cp dist/FieldTest-2.8.html "$w/assets/index.html"
+cp dist/FieldTest-2.9.html "$w/assets/index.html"
 java -jar "$ecj" -nowarn -1.8 -bootclasspath "$jar:${BUILD_TOOLS:-$base/android-14}/core-lambda-stubs.jar" -d "$w/classes" android/*.java
 d8 --min-api 26 --lib "$jar" --output "$w/dex" "$w"/classes/cn/changshitong/fieldbook/*.class
 aapt package -f -M android/AndroidManifest.xml -I "$jar" -S "$w/res" -A "$w/assets" -F "$w/dex/base.apk"
 (cd "$w/dex"; aapt add base.apk classes.dex)
 zipalign -f 4 "$w/dex/base.apk" dist/unsigned.apk
 if [[ -n "${SIGN_KEY:-}" ]]; then
-  apksigner sign --ks "$SIGN_KEY" --ks-pass "file:${PASS_FILE:?}" --out dist/FieldTest-2.8.apk dist/unsigned.apk
-  apksigner verify --verbose --print-certs dist/FieldTest-2.8.apk
-  zipalign -c 4 dist/FieldTest-2.8.apk
-  aapt dump badging dist/FieldTest-2.8.apk | head -18
+  apksigner sign --ks "$SIGN_KEY" --ks-pass "file:${PASS_FILE:?}" --out dist/FieldTest-2.9.apk dist/unsigned.apk
+  apksigner verify --verbose --print-certs dist/FieldTest-2.9.apk
+  zipalign -c 4 dist/FieldTest-2.9.apk
+  aapt dump badging dist/FieldTest-2.9.apk | head -18
 fi

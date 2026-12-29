@@ -4,7 +4,7 @@ from import_cases import cases,generate
 import fitz,os,json
 generate()
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.8.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.9.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')

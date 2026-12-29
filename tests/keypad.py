@@ -1,7 +1,7 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 import os
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.8.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.9.html')
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},locale='zh-CN')

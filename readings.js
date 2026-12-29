@@ -290,7 +290,8 @@ function mapTable(g,grid,v) {
       requireReading(!key.startsWith('='),'第 '+n+' 行含自动计算项，请留空。');
       try {
         const rowUnit = !to && /^[ABC]相$/.test(cleanName(g.heads[j])) ? headInfo(row[0])[1] : '';
-        const value=validReadingCell(to||rowUnit ? convertValue(raw,from||rowUnit,to||rowUnit) : raw);
+        const value=validReadingCell(isIRCell(g,row,j) && meterSymbol(raw) ? raw :
+          to||rowUnit ? convertValue(raw,from||rowUnit,to||rowUnit) : raw);
         if(old===value) return;
         if(filled(old)) overwrites++;
         changes.push([key,value]);
