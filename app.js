@@ -107,6 +107,7 @@ const navs = [
 ];
 const brand = `<div class="brand"><img src="${$('link[rel=icon]').href}" alt="">场试通</div>`;
 function page(which = 'home') {
+  commitActiveStructure();
   window.Native?.keepScreenOn?.(false);
   newMoa = null;
   cur = null;
@@ -116,7 +117,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.4 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.5 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, assets:assetPage, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -416,6 +417,7 @@ function start(r, copied=false) {
   edit(r.id, !copied);
 }
 function edit(id, creating=false) {
+  commitActiveStructure();
   modal.close();
   cur = rid(id);
   if(cur.planDate && !cur.v.date && !cur.started){
@@ -451,6 +453,7 @@ const formLabels = { tap: '高压分接档位（逗号分隔）', tool: '仪器�
 const fields = (keys, obj = cur.v, bind = 'v') =>
   `<div class="fields">${keys.map((key) => input(key, obj, formLabels[key] || labels[key], bind, ['unit', 'location', 'note', 'reviewReason', 'basis', 'plateNote', 'tap'].includes(key))).join('')}</div>`;
 function goto(i, keep = false) {
+  commitActiveStructure();
   window.Native?.keepScreenOn?.(i===2 && !isProfile());
   if(isProfile())return profilePage();
   const pos = window.scrollY;
@@ -739,7 +742,8 @@ function measurementFields(g, row, refs) {
       caption=['',filled(cur.v[key.slice(1)])?'额定变比（原填）':'额定变比（铭牌）',
         ct?'一次电流 (A)':'一次电压 (V)',ct?'二次电流 (A)':'二次电压 (V)','实测变比'][j];
     }
-    return `<label data-field="${kind}">${fieldCaption(caption)}<input data-bind="v" data-key="${esc(key)}"
+    const outside = excludedPhase(g,row,j);
+    return `<label data-field="${kind}"${outside?' data-excluded':''}>${fieldCaption(caption)}<input data-bind="v" data-key="${esc(key)}"
       aria-label="${esc(row[0]+' '+(g.id==='ratio'?caption:g.heads[j]))}" ${isIRCell(g,row,j)?'list="meterSymbols"':withstandInputs(g.id,row,key)?'list="acResults"':''}
       maxlength="80" ${auto ? 'readonly placeholder="自动"' : ''} value="${esc(cur.v[key])}"></label>`;
   }
@@ -842,11 +846,15 @@ function refresh() {
       const key = el.dataset.key;
       if (key === 'tool') el.setAttribute('list', 'instruments');
       if (key === 'number') el.setAttribute('list','instrumentNumbers');
-      if (el.readOnly) {
-        el.value = a.calc[key] ?? '';
-        if (key?.startsWith('=ref')) el.placeholder='请填铭牌';
+      if (el.readOnly) el.value = a.calc[key] ?? '';
+      if (el.closest('.measure')) {
+        const label = el.parentElement;
+        const muted = label.hasAttribute('data-excluded') && !filled(el.value) && !filled(a.calc[key]);
+        label.classList.toggle('unselectedPhase',muted);
+        if (muted) el.placeholder = '未选相';
+        else if (el.readOnly) el.placeholder = key?.startsWith('=ref') ? '请填铭牌' : '自动';
+        else el.placeholder = a.calc[key] ?? '';
       }
-      else if (el.closest('.measure')) el.placeholder = a.calc[key] ?? '';
       if (!key) return;
       if (key.startsWith('actual')) el.parentElement.classList.toggle('ratioCalculated',!filled(el.value) && filled(a.calc[key]));
       for (const level of ['warn','ok','review']) el.parentElement.classList.toggle(level, a.byKey[key]?.level===level);
@@ -1011,7 +1019,15 @@ const reviewMetadata=new Set([
 ]);
 // Do not persist half-typed winding codes or tap lists. Selects commit immediately.
 function deferredStructure(el){
-  return el.dataset.bind==='v' && ['tap','windings'].includes(el.dataset.key);
+  return el?.dataset?.bind==='v' && ['tap','windings'].includes(el.dataset.key);
+}
+// Android back can remove the focused input before the browser emits change.
+// Finish the edit while the old record still owns the field, then release focus.
+function commitActiveStructure(){
+  const el=document.activeElement;
+  if(!deferredStructure(el) || !dom.contains(el))return;
+  commitField(el);
+  el.blur();
 }
 dom.addEventListener('change',e=>{
   if(deferredStructure(e.target))commitField(e.target);
@@ -1022,8 +1038,10 @@ dom.addEventListener('input',e=>{
 function commitField(el){
   const k = el.dataset.key,
     b = el.dataset.bind;
-  if (!k || !b) return;
+  if (!k || !b || (b !== 'meta' && !cur)) return;
   const dest = b === 'meta' ? db.meta : b === 'v' ? cur.v : cur.tools[+b.slice(4)];
+  // A subsequent change on blur must not invalidate the review a second time.
+  if(deferredStructure(el) && el.value===(dest[k]??''))return;
   if(b==='v' && ['count','tap','connection','windings'].includes(k)){
     const conflict=structuralConflict(cur,{[k]:el.value});
     if(conflict){
@@ -1224,7 +1242,7 @@ function library() {
  ${backupDue()?'<p class="notice">建议每周备份，换机或卸载前请先导出。</p>':''}
  <div class="actions">${btn('备份与恢复', 'backup()', 'tint', 'save')}${btn('最近删除 ('+deletedTrials.length+')','showTrash()')}</div>
  <small>${lastBackup?'上次确认备份 '+esc(lastBackup):'尚未确认备份'}</small>${btn('已核实备份文件','confirmBackup()')}`)}
- <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.4 · 离线版</p>`;
+ <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.5 · 离线版</p>`;
 }
 function backup() {
   pop(
@@ -1528,6 +1546,7 @@ function applyScan() {
   goto(1);
 }
 function back() {
+  commitActiveStructure();
   if (modal.open) modal.close();
   else if (isProfile()) page('assets');
   else if (cur) page();

@@ -62,6 +62,7 @@ function registerDevice(r,copied=false) {
   editProfile(r);
 }
 function editProfile(r) {
+  commitActiveStructure();
   modal.close();
   cur=r;
   goto(1);

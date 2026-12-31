@@ -31,21 +31,29 @@ function signatureChecks(v) {
 }
 // Positive recognition is intentionally narrow. Do not treat "未发生击穿"
 // as "击穿", or accept a failure simply because it also contains "合格".
-const defectTerm='(?:击穿|闪络|异常|(?:局部)?放电|(?:绝缘)?损坏)';
-const negatedDefects=new RegExp('(?:无|未见|未发生|未出现|未)'+defectTerm+'(?:(?:、|,|和|及|或)'+defectTerm+')*(?:现象)?','g');
+// “未放电” indicates a missing action. “未见放电” negates a defect.
+// Do not consume the start of a separate result such as “无异常，放电正常”.
+const defectTerm='(?:击穿|闪络|异常(?!放电)|放电(?!正常|合格|通过|成功|符合要求)|(?:绝缘)?损坏)';
+const negatedDefects=new RegExp('(?:无|未见|未发生|未出现|未(?!放电))'+
+  '(?:(?:局部|沿面|火花|电晕|异常)放电|'+defectTerm+')(?:(?:、|,|和|及|或)'+defectTerm+')*(?:现象)?','g');
+const testPrefix=/^(?:(?:交流|工频|直流)?耐压(?:试验)?|试验|\d+(?:\.\d+)?(?:kV|V|千伏|分钟|分|秒|min|s|h))+:?/i;
 function outcome(value) {
-  const text=String(value||'').normalize('NFKC').replace(/\s/g,'').replace(/[。.]+$/,'');
+  const text=String(value||'').normalize('NFKC').replace(/\s/g,'').replace(/[。.、,]+$/,'');
   if(!text || text==='/')return 'missing';
-  // Mask only explicit negations and lists of bare defects. Check the rest
-  // before accepting any positive clause, e.g. 无击穿，但局部有闪络.
+  // Check the entire result for residual defects before accepting any clause.
   const rest=text.replace(negatedDefects,'无缺陷');
-  if(/不合格|未合格|未通过|不通过|不符合|未符合|不满足|未满足|不成功|未成功|不正常|击穿|闪络|失败|异常|放电(?!计数器)|损坏|不一致|拒动|误动|^否$|FAIL/i.test(rest))return 'fail';
+  if(/不合格|未合格|未通过|不通过|不符合|未符合|不满足|未满足|不成功|未成功|不正常|击穿|闪络|失败|异常|损坏|不一致|拒动|误动|^否$|FAIL/i.test(rest) ||
+     /(?:局部|沿面|火花|电晕|发生|出现|未)放电/.test(rest))return 'fail';
   if(/未试验|未进行|未做|未测(?:试|量)?$|未完成|待复核|待确认|待测|待试验|未检(?:查|验)?$|未验证|未执行|未开展|未判定|待定/.test(rest))return 'pending';
-  const positive=rest.split(/[,、;。及和]+/).every(part=>{
-    const result=part.replace(/^(?:(?:交流|工频|直流)?耐压(?:试验)?|试验|\d+(?:\.\d+)?(?:kV|V|千伏|分钟|分|秒|min|s|h))*:?/i,'');
-    return /^(?:合格|通过|正常|成功|符合要求|(?:无缺陷)+|OK|PASS)$/i.test(result);
-  });
-  return positive?'pass':'unknown';
+  const parts=rest.replace(/\(([^()]+)\)/g,',$1,').split(/[,、;。及和]+/);
+  let confirmed=false;
+  for(const part of parts){
+    const result=part.replace(testPrefix,'');
+    if(!result)continue; // Conditions alone never confirm a successful test.
+    if(!/^(?:(?:运行|(?:充|自)?放电)?(?:合格|通过|正常|成功|符合要求)|(?:无缺陷)+|OK|PASS)$/i.test(result))return 'unknown';
+    confirmed=true;
+  }
+  return confirmed?'pass':'unknown';
 }
 // Map only the voltage, frequency and duration belonging to this result.
 // A resistance measurement alone does not imply a withstand test.

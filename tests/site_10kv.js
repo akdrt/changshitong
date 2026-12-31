@@ -18,17 +18,35 @@ function run(){
     assert.equal(r.v.verdict,'待复核');
   }
   const words={
-    pass:['1min无击穿','42kV 1min无击穿','耐压1min无闪络无击穿','通过，无异常','合格，未见异常',
+    pass:['通过（无击穿）','合格(无异常)','耐压1min，无击穿','42kV，1min，通过','42kV、1min无击穿',
+      '正常，','1min无击穿，','运行正常，无异常','４２ｋＶ，１ｍｉｎ，通过（无击穿）、',
+      '无放电','未见局部放电','未发生放电','未出现沿面放电','1min无击穿','42kV 1min无击穿','耐压1min无闪络无击穿','通过，无异常','合格，未见异常',
       '未发生击穿，通过','无异常，合格','耐压通过，无击穿','无击穿、闪络及放电','无异常和损坏','未出现闪络，未见异常','４２ｋＶ １分钟未发生击穿'],
-    fail:['击穿','发生击穿','通过但局部有闪络','局部放电异常','不合格','未通过','无异常，但发生击穿','无闪络，发生放电','未发生击穿，局部有损坏','不合格，无异常'],
-    pending:['未试验','待复核','未试验，无异常','通过，待复核'],
-    unknown:['1min','42kV','不确定','大概无异常']
+    fail:['通过（发生击穿）','无击穿，但局部有闪络','无异常，局部放电','无击穿，异常放电','击穿','发生击穿','通过但局部有闪络','局部放电异常','不合格','未通过','无异常，但发生击穿','无闪络，发生放电','未发生击穿，局部有损坏','不合格，无异常'],
+    pending:['通过（待复核）','42kV，1min，未试验，','未试验','待复核','未试验，无异常','通过，待复核'],
+    unknown:['42kV，1min，','耐压1min、42kV','通过（无击穿','42kV，无法判断','放电','1min','42kV','不确定','大概无异常']
   };
   for(const [state,values] of Object.entries(words))for(const value of values){
     assert.equal(outcome(value),state,value);
     const r=sample('ct','freq',{testUA:'42',resultA:value,reviewReason:''});
     canSign(r,state==='pass');
   }
+  const discharge={
+    pass:['放电正常','充放电正常','自放电正常','放电合格','放电正常，无异常','无异常，放电正常','无放电','未见局部放电'],
+    fail:['局部放电','局放异常','沿面放电','火花放电','电晕放电','异常放电','放电异常','放电失败','未放电',
+      '放电正常，但局部放电','充放电正常（放电失败）','自放电异常','放电未通过','无异常，未放电']
+  };
+  for(const type of ['battery','storage']){
+    const r=sample(type,'monitor');
+    const key=active(r)[0].rows.find(row=>row[0]==='放电').at(-1);
+    for(const [state,values] of Object.entries(discharge))for(const value of values){
+      r.v[key]=value;
+      assert.equal(outcome(value),state,value);
+      assert.equal(inspect(r).warnings.some(item=>item.key===key),state==='fail',type+' '+value);
+      canSign(r,state==='pass');
+    }
+  }
+  console.log('PASS discharge results on battery and storage, compound conclusions and conditions');
   for(const text of ['10/100V','10kV/100','10/√3 / 0.1/√3','10/√3:0.1/√3','10/√3/0.1/3']){
     assert.equal(nominalRatio(text,'pt'),null);
     const r=sample('pt','ratio',{count:'3',ratio1:text,ratio2:text,ratio3:text,reviewReason:''});

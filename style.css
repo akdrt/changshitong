@@ -1159,6 +1159,9 @@ label:focus-within, label:focus-within .fieldUnit { color: var(--blue); }
 [data-field="reference"], [data-field="computed"] { color: var(--soft); font-weight: 500; }
 .measure [data-field="reference"] input { border-style: dashed; font-weight: 400; }
 .measure [data-field="computed"] input { border-color: transparent; color: #45576d; font-size: 16px; }
+.measure .unselectedPhase { color: var(--soft); font-weight: 500; }
+.measure .unselectedPhase input:placeholder-shown { border: 1px dashed #a9b5c2; background: #f6f7f9; }
+.measure .unselectedPhase input::placeholder { color: #657386; font-size: 14px; font-weight: 400; }
 .measure [data-field].warn input { border: 2px solid var(--red); background: #fff1ef; color: var(--red); }
 .measure [data-field].review input { border-color: #ad6a0a; background: #fffaef; }
 .measure [data-field].ok input { border-color: #37a789; }
