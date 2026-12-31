@@ -15,6 +15,14 @@ function inspect(r) {
   const selected = voltageNumber(v.system);
   const outOfScope = selected>750 || (filled(v.system) && !selected);
   const u = outOfScope ? null : selected, rated = voltageNumber(v.kv);
+  // Collect applicable limits alongside the checks. Never derive a requirement
+  // from a pass/fail message or persist it on an editable record.
+  const requirements = Object.create(null);
+  function specify(key, text) {
+    if (outOfScope || !choices.nature.includes(v.nature) || !text) return;
+    const list=requirements[key] || (requirements[key]=[]);
+    if (!list.includes(text)) list.push(text);
+  }
   function emit(key, text, level = 'review', consistency = false) {
     if (outOfScope && !consistency) return;
     const obj = { key, text, level };
@@ -23,6 +31,20 @@ function inspect(r) {
   }
   function limit(key, name, lo, hi, ref, strict = false) {
     if (!yes(key)) return;
+    const unit = name.match(/\(([^()]+)\)$/)?.[1] ||
+      (name.endsWith(' MΩ')?'MΩ':name.endsWith('动作次数')?'次':'');
+    const bound = lo!=null && hi!=null && lo!==0 ? lo+'～'+hi :
+      hi!=null && (lo===0 || lo==null) ? '≤'+hi : (strict?'>':'≥')+lo;
+    const prefix = ref.includes('另核实厂家要求') ? '按出厂值核对 ' :
+      /厂家|录入/.test(ref) ? '录入限值 ' : ref.includes('注意值')?'注意值 ':
+      ref.includes('一般值')?'一般值 ':ref.includes('推荐值')?'推荐值 ':'';
+    // Some rows cover several distinct quantities. Identify the constrained one.
+    const quantity = key.startsWith('coil') ? (key.endsWith('_0')?'绝缘 ':'直阻 ') :
+      key.startsWith('core')?'接地电流 ':key.startsWith('absorb')?'R60 ':
+      key.startsWith('x_oilGas')?'乙炔 ':key.startsWith('x_acbR')?'接触电阻 ':'';
+    const product=ref.includes('同时核实产品条件') ? (u===750?' 且符合产品条件':' 或按产品条件') : '';
+    if (!/^w\d+[ABC][01]$/.test(key) || n('megger')===2500)
+      specify(key,quantity+prefix+bound+(unit==='%'?'%':unit?' '+unit:'')+product);
     const raw = v[key].trim().replace(/＞/g, '>').replace(/＜/g, '<').replace(/≥/g, '>=').replace(/≤/g, '<=');
     const match = raw.match(/^(>=|<=|<|>)?\s*([+-]?(?:\d+\.?\d*|\.\d+))$/);
     const value = match ? +match[2] : NaN,
@@ -88,14 +110,6 @@ function inspect(r) {
     }
     if (n('megger') !== 2500) emit('megger', '核实兆欧表电压及适用条件，以上互感器参考值对应 2500 V。');
   }
-  if (on('ratio'))
-    phases.forEach((_, i) =>
-      terminals(r).forEach((t, j) => {
-        const a = i + '_' + j;
-        if (n('out' + a) > 0 && n('in' + a) > 0) calc['actual' + a] = trimNum(n('in' + a) / n('out' + a), 5);
-        calc['ref' + a] = v['ratio' + (j + 1)] || '';
-      }),
-    );
   if (on('dc')) {
     const compareDC = useReference(v, gb ? 'factory' : 'previous');
     const src = gb ? 'GB 8.0.4' : { 干式: 'DL 表6', 油浸式: 'DL 表5', 'SF₆': 'DL 表7' }[v.cooltype];
@@ -128,11 +142,14 @@ function inspect(r) {
             } else emit(key, name + ' ' + ABC[j] + ' 相缺少' + (gb ? '出厂' : '上次') + '电阻');
           } else emit(key, name + ' ' + ABC[j] + ' 相缺少绕组温度或材质，未作同温比较');
         }
+        const bound = (n('kva') > 1600 ? 1 : 2) * (p.neutral ? 2 : 1);
+        const applicable=src && n('kva')>0 && v.phase!=='单相';
+        if (applicable) for (let j=0;j<3;j++)
+          specify('=D'+id+j,(p.neutral?'相间':'线间')+' ≤'+bound+'%');
         if (vals.length === 3) {
           const diff = ((Math.max(...vals) - Math.min(...vals)) * 300) / vals.reduce((a, b) => a + b, 0);
           for (let j = 0; j < 3; j++) calc['=D' + id + j] = trimNum(diff);
-          const bound = (n('kva') > 1600 ? 1 : 2) * (p.neutral ? 2 : 1);
-          if (src && n('kva') > 0)
+          if (applicable)
             emit(
               'R' + id + '0',
               name +
@@ -173,6 +190,25 @@ function inspect(r) {
     if (outOfScope && key!=='system') return;
     emit(key, text, level, true);
     issues.push(text);
+  }
+  if (on('ratio')) {
+    for (const row of rows.find(g=>g.id==='ratio').rows) {
+      const [pos,ref,input,output,actual]=row;
+      const plateValue=v[ratioPlateKey(ref)]?.trim(), legacy=v[ref.slice(1)]?.trim();
+      calc[ref]=legacy || plateValue || '';
+      if (legacy && plateValue && legacy!==plateValue)
+        issue(ref,pos+' 原填额定变比 '+legacy+' 与铭牌 '+plateValue+' 不同，请核对。');
+      if (![input,output,actual].some(yes)) continue;
+      if (!filled(calc[ref])) issue(ref,pos+' 请在铭牌中填写对应绕组的额定变比。');
+      if (n(input)>0 && n(output)>0) {
+        calc[actual]=trimNum(n(input)/n(output),5);
+        if (yes(actual) && n(actual)!==numeric(calc[actual]))
+          issue(actual,pos+' 仪器示值与一次÷二次计算值 '+calc[actual]+' 不同，请核对精度和单位。');
+      } else if (yes(input) || yes(output)) {
+        issue(n(input)>0?output:input,pos+' 一次和二次实测值应成对填写且大于零。');
+      }
+      if (yes(actual) && !(n(actual)>0)) issue(actual,pos+' 实测变比请填正数，例如 60。');
+    }
   }
   // Never substitute the system class for the nameplate rating or test voltage.
   const voltageNotes = [];
@@ -236,6 +272,7 @@ function inspect(r) {
         if (n('absTemp')!==20 || !(n(r60)>0)) {issue(r60,name+' '+label+' 需核实油温、R60 和折算条件 · '+ref);continue;}
         if(n(r60)>exception){emit(r60,name+' R60(20℃) >'+exception+' MΩ，'+label+'可不作考核 · '+ref);continue;}
         if(!(n(den)>0 && n(num)>0)){issue(num,name+' 缺少计算'+label+'的有效读数 · '+ref);continue;}
+        specify(key,label+' ≥'+bound);
         emit(key,name+' '+label+' '+trimNum(n(num)/n(den),6)+'，要求 ≥'+bound+' · '+ref,n(num)/n(den)<bound?'warn':'ok');
       }
     }
@@ -264,6 +301,7 @@ function inspect(r) {
       for(const [label,...keys] of rows.find(g=>g.id==='oilBreak').rows) {
         const values=keys.slice(0,6).map(n);
         if (!keys.slice(0,6).some(yes))continue;
+        if (applicable) specify(keys[6],'均值 ≥'+breakdown+' kV');
         if (missing.length) requireForPass('请补全'+missing.join('、'));
         if (!values.every(x=>x>0)) requireForPass(label+'需六次有效的击穿电压读数');
         if (!applicable)issue(keys[6],label+' 未匹配击穿电压判据，请核对电压、油样和电极。');
@@ -324,6 +362,7 @@ function inspect(r) {
         if(!['volt','time','freq'].some(p=>yes(p+c)))continue;
         if(!values.length){issue('volt'+c,c+'相 交流耐压未匹配 U₀/U、系统等级及标准条款。');continue;}
         for (const [p,name,allowed,unit] of [['volt','电压',values,'kV'],['time','时间',duration,'min']]){
+          if (yes(p+c)) specify(p+c,allowed.join(' 或 ')+' '+unit);
           const val=n(p+c);
           const same=val!==null && allowed.some(a=>Math.abs(a-val)<1e-8);
           const message=c+'相 '+name+' '+(v[p+c]||'未填')+'，表列 '+allowed.join(' 或 ')+' '+unit+' · '+ref;
@@ -357,6 +396,16 @@ function inspect(r) {
       if (m > 0) calc['=u75' + c] = trimNum(0.75 * m, 5);
       if (m > 0 && a > 0) calc['=dev' + c] = trimNum(pct(m, a));
       if (i !== null && b > 0) calc['=deltaI' + c] = trimNum(pct(i, b));
+      if (app && yes('u1'+c)) {
+        if (!(n('minU'+c)>0)) specify('u1'+c,'不低于 GB 11032 规定值');
+        if (gb) specify('u1'+c,'相对厂家实测值 ±5%');
+      }
+      if (app && m>0) specify('=u75'+c,'本相实测参考电压 × 0.75');
+      if (app && !gb && yes('leak'+c)) specify('leak'+c,'初值差≤30%或≤50 μA（注意值）');
+      if (app && gb && u===750 && yes('u3'+c)) specify('u3'+c,'符合产品技术条件');
+      if (app && gb && yes('ripple'+c)) specify('ripple'+c,'>1.5% 时应加装滤波电容器');
+      if (yes('leak'+c) && !(m>0)) issue('u1'+c,c+'相 缺少有效直流参考电压，无法核实泄漏电流测量条件。');
+      if (yes('u1'+c) && !yes('leak'+c)) issue('leak'+c,c+'相 缺少 0.75 倍参考电压下的泄漏电流。');
       if (yes('u1' + c)) {
         if (n('minU' + c) > 0) check('u1', '直流参考电压 (kV)', n('minU' + c), null, '录入的标准 / 产品下限');
         else emit('minU' + c, c + '相 缺少 GB 11032 或产品下限');
@@ -382,8 +431,14 @@ function inspect(r) {
       if (gb && n('ripple' + c) > 1.5)
         emit('ripple' + c, c + '相 波纹系数 >1.5%，复核滤波及测量条件 · GB 20.0.5');
     }
-    if (on('counter') && !gb && v.moatype === '无串联间隙') {
-      check('times', '动作次数', 3, 5, 'DL 表51');
+    if (on('counter') && gb && v.moatype==='无串联间隙') {
+      specify('ok'+c,'动作可靠');
+      specify('meter'+c,'指示良好');
+    }
+    if (on('counter') && !gb && ['无串联间隙','线路带串联间隙','GIS 用'].includes(v.moatype)) {
+      const counterSource={'无串联间隙':'DL 表51','线路带串联间隙':'DL 表53','GIS 用':'DL 表52'}[v.moatype];
+      check('times', '动作次数', 3, 5, counterSource);
+      specify('ok'+c,'每次均应正常动作');
       if (
         ['old', 'new', 'times'].every((a) => n(a + c) !== null) &&
         n('new' + c) - n('old' + c) !== n('times' + c)
@@ -415,6 +470,27 @@ function inspect(r) {
   }
   if (on('ir') && gb && u > 0 && n('megger') !== (u < 1 ? 500 : u <= 35 ? 2500 : 5000))
     emit('megger', '核对兆欧表电压，GB 20.0.3 对应 ' + (u < 1 ? 500 : u <= 35 ? 2500 : 5000) + ' V');
+  if (k==='moa' && on('sectionU')) {
+    const applicable=gb?v.moatype==='无串联间隙':['无串联间隙','线路带串联间隙'].includes(v.moatype);
+    const src=gb?'GB 20.0.5':v.moatype==='无串联间隙'?'DL 表51':'DL 表53';
+    for(const [name,initial,measured,change,voltage,leak] of rows.find(g=>g.id==='sectionU').rows) {
+      if(!yes(measured) && !yes(leak)) continue;
+      if(!applicable) {issue(measured,name+' 请核对分节试验适用条件。');continue;}
+      if(yes(measured)) {
+        specify(measured,'电压按产品技术条件核对');
+        if(!gb) compare(measured,name+' 参考电压 ',n(measured),n(initial),5,src);
+        if(!(n(measured)>0)) issue(measured,name+' 分节参考电压应为正数。','warn');
+      }
+      if(!yes(leak)) continue;
+      if(!(n(measured)>0)) issue(measured,name+' 请填写分节参考电压。');
+      if(gb && u) limit(leak,name+' 泄漏 (μA)',0,u===750?65:50,src+'，同时核实产品条件');
+      else if(!gb) {
+        specify(leak,'泄漏初值差≤30%或≤50 μA（注意值）');
+        if(n(leak)===null || n(leak)>50) issue(leak,name+' 需复核泄漏电流及其初值。');
+        else if(n(leak)<0) issue(leak,name+' 请核对泄漏电流符号。','warn');
+      }
+    }
+  }
   if (on('wholeTime')) {
     for (const [name,key] of rows.find(g=>g.id==='wholeTime').rows) {
       if (!yes(key)) continue;
@@ -537,7 +613,7 @@ function inspect(r) {
   for (const t of r.tools)
     if (t.due && v.date && t.due < v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');
   if(outOfScope) voltageNotes.length=1;
-  return { calc, items, byKey, issues, required, voltageNotes, warnings: items.filter((o) => o.level === 'warn') };
+  return { calc, items, byKey, issues, required, requirements, voltageNotes, warnings: items.filter((o) => o.level === 'warn') };
 }
 
 function passBlockers(r, result=inspect(r)) {

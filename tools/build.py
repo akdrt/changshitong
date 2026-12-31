@@ -21,10 +21,13 @@ if '--reuse' not in sys.argv and os.environ.get('REUSE_ASSETS')!='1':
  Path('assets.js').write_text('const assets='+json.dumps(assets)+';')
 html=Path('index.html').read_text().replace('href="icon.svg"','href="data:image/svg+xml;base64,'+b64(Path('icon.svg'))+'"')
 html=html.replace('<link rel="stylesheet" href="style.css">','<style>'+Path('style.css').read_text()+'</style>')
+for name,mime in [('institute.jpeg','image/jpeg'),('cgn.png','image/png')]:
+ path=Path('report-assets')/name
+ html=html.replace('src="'+path.as_posix()+'"','src="data:'+mime+';base64,'+b64(path)+'"')
 def inline(m):
  s=Path(m[1]).read_text().replace('</script','<\\/script')
  return '<script>\n'+s+'\n</script>'
 html=re.sub(r'<script src="(.*?)"></script>',inline,html)
 notes=Path('NOTICE.txt').read_text().replace('--','—')
 html=html.replace('</body>','<!--'+notes+'--></body>')
-(dst/'FieldTest-2.9.html').write_text(html)
+(dst/'FieldTest-3.0.html').write_text(html)

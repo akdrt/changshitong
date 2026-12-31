@@ -23,6 +23,10 @@ for(const k of categories){
   assert.equal(new Set(keys).size,keys.length,k+g.id);
   fields.set(g.id,g.title);
   r.on=[g.id];r.v[g.rows[0][1]]='1';
+  if(g.id==='sectionU'){
+    assert(!series(r).some(x=>x.name===g.title)); // A baseline alone is not a reading.
+    r.v[g.rows[0][2]]='25';
+  }
   assert(series(r).some(x=>x.name===(g.id==='ringIR'?'间隔绝缘电阻':g.title)),k+' '+g.id);
   r.on=[];assert(!series(r).some(x=>x.name===(g.id==='ringIR'?'间隔绝缘电阻':g.title)))
  }

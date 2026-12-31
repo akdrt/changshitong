@@ -24,6 +24,9 @@ function fixedReason(r) {
   if (toolsUsed(r).length !== 1) return '原版需要一行试验设备';
   const allowed = new Set(form.flatMap(([fields]) => Object.keys(fields)));
   allowed.add('system');
+  // The original CT and isolator sheets have no frequency cell. Keep their
+  // layout for the untouched 50 Hz preset only. Manual values must print.
+  if(v.hz==='50' && v.preset_hz===v.hz) allowed.add('hz');
   if (
     [...plate(r), 'last', 'cycle', 'weather', 'code', 'basis', 'note', 'tester', 'review', 'reviewDate'].some(
       (key) => filled(v[key]) && !allowed.has(key) && !['medium', 'ptMedium', 'megger'].includes(key),
@@ -53,7 +56,7 @@ function font(c, size = 10.5, bold = false) {
 function lines(c, s, width) {
   let arr = [],
     line = '';
-  const tokens = String(s ?? '').match(/\([^()\n]{1,14}\)|[A-Za-z0-9₀-₉Ωμ℃]+(?:[.\/—-][A-Za-z0-9₀-₉Ωμ℃]+)*|[\s\S]/gu) || [];
+  const tokens = String(s ?? '').match(/\([^()\n]{1,14}\)|[≥≤<>±]?\d+(?:\.\d+)? (?:kV|V|MΩ|μΩ|mΩ|Ω|μA|mA|A|ms|Hz|kVA|mg\/L|μL\/L)(?![A-Za-z/])|[A-Za-z0-9₀-₉Ωμ℃]+(?:[.\/—-][A-Za-z0-9₀-₉Ωμ℃]+)*|[\s\S]/gu) || [];
   for (const char of tokens.flatMap(t => c.measureText(t).width > width ? [...t] : [t])) {
     if (char === '\n' || (line && c.measureText(line + char).width > width)) {
       arr.push(line);
@@ -88,7 +91,40 @@ function textBox(c, x, y, w, h, s, size = 10.5, align = 'center', bold = false, 
     }
   });
 }
+// Original JPEG and transparent PNG from the Jinhua Word report.
+const instituteName = '苏州热工研究院有限公司';
+async function reportMark(id) {
+  const img = document.getElementById(id);
+  try {
+    await img.decode();
+    return img;
+  } catch {
+    throw Error('报告标识加载失败，请重新打开应用。');
+  }
+}
+function drawMark(c, img, x, y, w) {
+  const h = w * img.naturalHeight / img.naturalWidth;
+  c.drawImage(img, x, y, w, h);
+  // Retain searchable names at the positions of the lettering in the artwork.
+  const caption = (text, left, baseline, width, size) => c.canvas.printedText.push({
+    text, left:x+left*w, py:y+baseline*h, width:width*w, size:size*h,
+  });
+  if (img.id === 'instituteMark') {
+    caption('中广核 CGN', .217, .41, .555, .22);
+    caption(instituteName, .042, .73, .92, .21);
+  } else caption('中广核 CGN', .062, .76, .876, .36);
+}
+function reportHeader(c, logo, x, width) {
+  // The earliest Changxing table starts at 72 pt, dynamic headings at 57 pt.
+  c.save();
+  drawMark(c, logo, x-6, 20, 100);
+  c.fillStyle = '#003e65';
+  textBox(c, x, 21, width+3, 24, instituteName, 12, 'right');
+  c.fillRect(x, 50, width, .65);
+  c.restore();
+}
 async function fixedPages(r, push) {
+  const logo = await reportMark('cgnMark');
   const { v } = recordView(r), k = r.type;
   const fields = { ...v, ...toolsUsed(r)[0], std: std(v), climate: climate(v), maker2: v.maker };
   if(voltageText(r) && k!=='box' && !String(v.location||'').toLowerCase().replace(/\s/g,'').startsWith(voltageText(r).replace(' ','').toLowerCase()))
@@ -100,6 +136,7 @@ async function fixedPages(r, push) {
     await im.decode();
     const c = canvasPage();
     c.drawImage(im, 0, 0, 595.3, 841.9);
+    reportHeader(c, logo, 84.5, 426.3);
     for (const [key, [l, t, x, b]] of Object.entries(map)) {
       const header =
         t < 145 && b <= 148 && ['unit', 'maker', 'nature', 'location', 'std', 'climate'].includes(key);
@@ -129,13 +166,32 @@ function printedGroupTitle(g,cols) {
   if(g.id==='core' && titles.length===1 && titles[0].includes('mA'))return '铁心、夹件接地电流';
   return g.title;
 }
+// A shared phase limit is printed once. For different limits keep the
+// association with the measured phase, including unmatched phases.
+function requirementText(g,row,v,requirements) {
+  const cells=row.slice(1).map((key,j)=>({
+    key, head:g.heads[j+1], rule:(requirements[key] || []).join('；')
+  }));
+  if (g.heads.slice(1).every(h=>/^[ABC]相$/.test(h))) {
+    const used=cells.filter(({key})=>(filled(v[key]) && v[key].trim()!=='/') || requirements[key]);
+    const rules=new Set(used.map(cell=>cell.rule));
+    if (rules.size>1) return used.map(c=>c.head+' '+(c.rule||'/')).join('\n');
+  }
+  return [...new Set(cells.map(c=>c.rule).filter(Boolean))].join('；') || '/';
+}
 function series(r) {
   const { v } = recordView(r), k = r.type,
-    { calc } = inspect(r),
+    { calc, requirements } = inspect(r),
     sections = [];
   const add = (name, heads, rows, widths) => {
     if (rows.length) sections.push({ name, heads, rows, widths });
   };
+  function measured(name,heads,rows,widths,limits,wide=110) {
+    if (!rows.length) return;
+    const scale=(467-wide)/widths.reduce((sum,w)=>sum+w,0);
+    add(name,[...heads,'要求值 / 说明'],rows.map((row,i)=>[...row,limits[i]||'/']),
+      [...widths.map(w=>w*scale),wide]);
+  }
   function pairs(name, list) {
     const data = list.filter(([a, b]) => filled(b)),
       rows = [];
@@ -173,30 +229,77 @@ function series(r) {
     ],
   ]);
   for (const g of active(r)) {
+    if (k==='moa' && g.id==='hv') {
+      if (!hasTestData(g,v)) continue;
+      const gb=v.nature==='交接试验';
+      const labels={u1:'直流参考电压 U₁mA (kV)', '=u75':'0.75 U₁mA 计算值 (kV)',
+        leak:'0.75 U₁mA 下泄漏电流 (μA)', u3:'直流参考电压 U₃mA (kV)',ripple:'波纹系数 (%)'};
+      if (gb) Object.assign(labels,{refU:'厂家实测 (kV)','=dev':'与厂家实测值偏差 (%)'});
+      const readings=[],limits=[];
+      for (const [prefix,label] of Object.entries(labels)) {
+        const keys=ABC.map(c=>prefix+c);
+        const values=keys.map(key=>fieldValue(v,calc,key));
+        if(!values.some(x=>filled(x) && x.trim()!=='/')) continue;
+        readings.push([label,...values]);
+        limits.push(requirementText(g,[label,...keys],v,requirements));
+      }
+      measured(g.title,g.heads,readings,[144,50,50,50],limits,173);
+      continue;
+    }
+    if (k==='moa' && g.id==='sectionU') {
+      const used=g.rows.filter(row=>hasTestReading(g,row,v));
+      const readings=used.map(row=>[row[0],v[row[2]],calc[row[4]],v[row[5]]]);
+      measured(g.title,['相别 / 节位','实测 (kV)','0.75 倍计算值 (kV)','泄漏 (μA)'],
+        readings,[82,75,107,78],used.map(row=>requirementText(g,row,v,requirements)),151);
+      continue;
+    }
     if (g.id === 'dc' && k === 'tr') {
       // Keep original comparison data available to inspect() and the raw backup only.
-      const readings = [];
+      const readings = [], limits=[];
       for (let i=0; i<g.rows.length; i+=3) {
         const triple = g.rows.slice(i,i+3);
-        const measured = triple.map(row=>v[row.find(key=>key.startsWith('Rd_'))]);
-        if (!measured.some(filled)) continue;
+        const values = triple.map(row=>v[row.find(key=>key.startsWith('Rd_'))]);
+        if (!values.some(filled)) continue;
         const name = triple[0][0].replace(/\s+\S+$/, '').replace(/\s+—$/, '');
-        const cells = triple.flatMap((row,j)=>[row[0].split(' ').pop(), measured[j] || '']);
-        readings.push([name,...cells,calc[triple[0].find(key=>key.startsWith('=Dd_'))] || '']);
+        const cells = triple.flatMap((row,j)=>[row[0].split(' ').pop(), values[j] || '']);
+        const diffKey=triple[0].find(key=>key.startsWith('=Dd_'));
+        readings.push([name,...cells,calc[diffKey] || '']);
+        limits.push(requirements[diffKey]?.[0]);
       }
       const diff = readings.some(row=>filled(row[7]));
       const heads = ['绕组 / 分接','端子','实测 (mΩ)','端子','实测 (mΩ)','端子','实测 (mΩ)','相间差 (%)'];
-      add(g.title,heads.slice(0,diff?8:7),readings.map(row=>row.slice(0,diff?8:7)),[96,40,64,40,64,40,64,59].slice(0,diff?8:7));
+      measured(g.title,heads.slice(0,diff?8:7),readings.map(row=>row.slice(0,diff?8:7)),
+        [85,37,65,37,65,37,65,60].slice(0,diff?8:7),limits,78);
       continue;
     }
-    const data = g.rows
-      .filter((row) => hasRow(v, row) || row.slice(1).some((key) => key.startsWith('=') && filled(calc[key])))
-      .map(([name, ...keys]) => [name, ...keys.map((key) => fieldValue(v, calc, key))]);
+    const included = g.rows
+      .filter((row) => hasRow(v, row) || (g.id !== 'ratio' && row.slice(1).some((key) => key.startsWith('=') && filled(calc[key]))));
+    const limits=included.map(row=>requirementText(g,row,v,requirements));
+    const data = included.map(([name, ...keys]) => [name, ...keys.map((key) => fieldValue(v, calc, key))]);
+    if(g.id==='w' && ['ct','pt'].includes(k) && Number(v.count)>1) {
+      const winding=terminals(r);
+      included.forEach((row,j)=>{
+        const index=g.rows.indexOf(row)-1;
+        if(index>=0) data[j][0]=winding[index]+' 对其余绕组及地';
+      });
+    }
     if (!data.length) continue;
+    const addTest=(title,heads,records,weights)=>{
+      if (g.id==='meterLog' || g.id==='ratio' || (heads.length>7 && !['w','oilBreak','oilGas'].includes(g.id) && limits.every(l=>l==='/'))) {
+        // Keep the original column widths of wide records and instrument logs.
+        add(title,heads,records,weights);
+        if (g.id!=='meterLog') sections.at(-1).note='要求值 / 说明　/';
+      } else {
+        if(g.id==='w') weights[0]=Math.max(weights[0],2.75);
+        const width=heads.length>7 || g.id==='w' ? 80 : heads.length>5 || g.id==='oilLab' ? 92 : k==='moa'?151:114;
+        measured(title,heads,records,weights,limits,width);
+      }
+    };
     if (g.extended || ['w', 'dc', 'withstand', 'core', 'absorb', 'coil', 'z'].includes(g.id) || g.heads.some((_,j)=>j && !data.some(a=>filled(a[j])))) {
       const cols = g.heads.map((_, i) => i).filter((i) => !i || data.some((a) => filled(a[i])));
       const logWidths = {
         oilBreak: [49,48,48,48,48,48,48,51,79],
+        oilLab: [132,70,70,121,74],
         driveCoil: [71,86,86,74,74,76],
         gasQuality: [55,67,67,72,64,79,63],
         discharge: [55,67,65,65,76,76,63],
@@ -217,7 +320,7 @@ function series(r) {
       if (g.id === 'meterLog' || g.id === 'batteryLog') {
         for (const a of data) a[1] = String(a[1] ?? '').replace(/^(\d{4}-\d{2}-\d{2}) /, '$1\n');
       }
-      add(
+      addTest(
         printedGroupTitle(g,cols),
         cols.map((i) => {
           const title = g.heads[i];
@@ -234,18 +337,17 @@ function series(r) {
     } else {
       let widths = g.heads.map((_, j) => (j ? 1 : g.heads.length >= 6 ? 1.85 : 1.5));
       if (g.heads[0] === '检查项目') widths = [65, 14, 21];
-      if (g.id === 'hv') widths = [1.9, 1, 1, 1];
       if (g.id==='main' && !r.on.includes('ac') && !data.some(a=>a[0].includes('耐压后')))
         data.forEach(a=>{a[0]=a[0].replace('耐压前 60s','绝缘电阻 60s');});
-      add(g.title, g.heads, data, widths);
+      addTest(g.title, g.heads, data, widths);
     }
     const notes = {
       oilGas:'单位 μL/L。总烃 = CH₄ + C₂H₆ + C₂H₄ + C₂H₂，不含 H₂。',
-      capacityRun:'放出占比 = 恒流 × 时长 ÷ 额定容量 × 100%。仅描述本次或对应记录的放出量，不作容量鉴定。',
+      capacityRun:'放出占比 = 恒流 × 时长 ÷ 额定容量 × 100%，不作容量鉴定。',
       pvCurve:'Pmp = Vmp × Imp，未按标准测试条件修正。',
       divider:'电容变化率 =（实测值 − 初值）÷ 初值 × 100%。tanδ 为实测介质损耗因数。',
     };
-    if (notes[g.id]) sections.at(-1).note = notes[g.id];
+    if (notes[g.id]) sections.at(-1).note = [sections.at(-1).note,notes[g.id]].filter(Boolean).join('　');
     if (g.id === 'timing' && (calc.clDiff || calc.opDiff))
       {
         const diffs=[['合闸同期差 (ms)',calc.clDiff],['分闸同期差 (ms)',calc.opDiff]].filter(a=>filled(a[1]));
@@ -253,7 +355,8 @@ function series(r) {
       }
   }
   pairs('试验记录', [
-    ['试验环境', [v.weather, climate(v)].filter(Boolean).join(' ')],
+    ['试验环境', [v.weather, k==='moa' && r.on.some(id=>['hv','sectionU'].includes(id))
+      ? '温度 '+(filled(v.temp)?v.temp+'℃':'/')+'　湿度 '+(filled(v.rh)?v.rh+'%':'/') : climate(v)].filter(Boolean).join(' ')],
     ['本次试验日期', v.date],
     ['试验人员', v.tester],
     ['要求试验周期', v.cycle],
@@ -282,14 +385,18 @@ async function dynamicPages(r, push, custom, headingTitle = '分项报告目录'
     sections = custom || series(r),
     x = 64,
     w = 467,
-    bottom = 783;
+    bottom = 783,
+    logo = push && await reportMark('cgnMark');
   let c,
     y,
     page = 0,
     density = 1;
   const start = () => {
     page++;
-    if (push) c=canvasPage();
+    if (push) {
+      c=canvasPage();
+      reportHeader(c, logo, x, w);
+    }
     else if (!c) c=document.createElement('canvas').getContext('2d');
     y = 57;
     textBox(
@@ -473,14 +580,33 @@ function ledgerIssues(rs) {
   return [...problems];
 }
 function directorySections(rs,spans){
+  const mixed=new Set(rs.map(r=>r.v.nature)).size>1;
   const showCode=rs.some(r=>filled(r.v.code));
   const levels=rs.some(r=>voltageText(r));
   return [{name:'分项试验报告',heads:['序号','设备类型',...(levels?['等级 (kV)']:[]),'安装部位',...(showCode?['编号']:[]),'试验日期','结论','页码'],
     widths:levels?[30,86,49,showCode?99:149,...(showCode?[50]:[]),63,46,44]:showCode?[32,94,115,58,68,52,48]:[35,95,145,76,61,55],
-    rows:rs.map((r,i)=>[i+1,kinds[r.type],...(levels?[voltageNumber(r.v.system)??'—']:[]),r.v.location,...(showCode?[r.v.code]:[]),r.v.date,r.v.verdict||'待复核',spans[i]])}];
+    rows:rs.map((r,i)=>[i+1,kinds[r.type]+(mixed?'（'+(r.v.nature==='交接试验'?'交接':'预试')+'）':''),...(levels?[voltageNumber(r.v.system)??'—']:[]),r.v.location,...(showCode?[r.v.code]:[]),r.v.date,r.v.verdict||'待复核',spans[i]])}];
+}
+// Recompute suggested report fields from the selection. Never persist a
+// suggestion as a user edit or turn a participant into a signatory.
+function bookDefaults(rs) {
+  const values=key=>[...new Set(rs.map(r=>r.v[key]?.trim()).filter(filled))];
+  const stations=values('unit'), types=values('nature');
+  const site=stations.length===1?stations[0]:'';
+  const people=[...new Set(values('tester').flatMap(s=>s.split(/[、,，;；\n]/)).map(s=>s.trim()).filter(filled))];
+  return {
+    date:localDate(), org:instituteName, place:site, people:people.join('、'),
+    title:rs.length?site+'电气设备'+(types.length===1?types[0]:'试验')+'报告':'',
+  };
+}
+function bookMetadata(rs,meta) {
+  const result={...meta};
+  for (const [key,value] of Object.entries(bookDefaults(rs))) if(!filled(result[key])) result[key]=value;
+  return result;
 }
 // Plan physical pages before printing the directory. The fixed backgrounds remain unchanged.
 async function bookPlan(rs,meta){
+  meta=bookMetadata(rs,meta);
   const stations=[...new Set(rs.map(r=>r.v.unit).filter(filled))];
   const unit=stations.length===1?stations[0]:'';
   const name=meta.title||unit+'电气设备试验报告';
@@ -513,19 +639,28 @@ async function bookPlan(rs,meta){
   throw Error('目录页数未稳定，请拆分汇编。');
 }
 async function bookPages(rs, meta, push, plan) {
-  const c = canvasPage(), {unit,name}=plan;
-  textBox(c, 70, 70, 455, 30, meta.number ? '文件编码  ' + meta.number : '', 11, 'left');
+  const c = canvasPage(), {name}=plan;
+  // Word stores the original mark widths in EMUs (12,700 per point).
+  drawMark(c, await reportMark('instituteMark'), 85, 72, 2582545/12700);
+  if (meta.number) textBox(c, 91, 140, 420, 22, '报告编号：'+meta.number, 11, 'left');
+  if (meta.project) textBox(c, 91, 163, 420, 22, '项目号：'+meta.project, 11, 'left');
   const draft=rs.some(r=>!r.v.verdict || r.v.verdict==='待复核' || !r.v.review || !r.v.reviewDate)
     || ['author','check','review','approve'].some(key=>!filled(meta[key]));
-  if(draft)textBox(c,70,335,455,30,'草稿 · 待签审',13);
-  textBox(c, 73, 195, 449, 120, name, 23, 'center', true);
-  textBox(c, 70, 617, 455, 66, meta.org || unit, 15);
-  textBox(c, 70, 690, 455, 40, meta.date || localDate(), 13);
+  const title = name.length>19 ? name.replace(/(.+)(电气设备[^\n]{0,14}报告)$/, '$1\n$2') : name;
+  textBox(c, 73, 245, 449, 140, title, 22, 'center', true);
+  if(draft)textBox(c,70,395,455,30,'草稿 · 待签审',13);
+  c.fillRect(83, 620, 429, .8);
+  c.fillRect(83, 623, 429, 2);
+  textBox(c, 70, 636, 455, 50, meta.org?.trim() || instituteName, 15);
+  textBox(c, 70, 687, 455, 40, meta.date || localDate(), 13);
   await push(c.canvas);
   const a = canvasPage();
-  textBox(a, 60, 75, 475, 38, '技术报告  Technical Report', 17, 'center', true);
-  textBox(a, 65, 130, 465, 70, name, 15);
-  textBox(a,65,201,465,30,'报告共 '+plan.total+' 页（含封面、签审、概况及目录）',10.5,'right');
+  drawMark(a, await reportMark('cgnMark'), 75, 23, 2140585/12700);
+  textBox(a, 65, 68, 465, 23, instituteName, 16, 'center', true);
+  textBox(a, 65, 92, 465, 20, 'Suzhou Nuclear Power Research Institute Co., Ltd.', 13);
+  textBox(a, 60, 116, 475, 30, '技术报告  Technical Report', 17, 'center', true);
+  textBox(a, 65, 148, 465, 58, name, 15);
+  textBox(a,65,206,465,26,'报告共 '+plan.total+' 页（含封面、签审、概况及目录）',10.5,'right');
   const table = [
     ['文件编码', meta.number, '项目号', meta.project],
     ['关键词', meta.keys, '报告日期', meta.date || localDate()],
@@ -560,6 +695,7 @@ async function bookPages(rs, meta, push, plan) {
 }
 async function renderReports(rs, meta, push) {
   if(meta) {
+    meta=bookMetadata(rs,meta);
     const plan=await bookPlan(rs,meta);
     let page=0;
     const emit=async (canvas,fixed=false)=>{

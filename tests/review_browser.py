@@ -10,7 +10,7 @@ with sync_playwright() as p:
  alerts=[]
  page.on('pageerror',lambda e:errors.append(str(e)))
  page.on('dialog',lambda d:d.accept() if d.type=='confirm' else (alerts.append(d.message),d.dismiss()))
- page.goto(os.getenv('APP_URL','http://127.0.0.1:8291/FieldTest-2.9.html'))
+ page.goto(os.getenv('APP_URL','http://127.0.0.1:8291/FieldTest-3.0.html'))
  page.context.set_offline(True)
  page.set_default_timeout(7000)
  ev=page.evaluate
@@ -123,7 +123,11 @@ with sync_playwright() as p:
  ev('preview(db.records.map(r=>r.id),db.meta)')
  count=page.locator('#sheets img').count()
  ev('modal.close()')
- with page.expect_download(timeout=30000) as d:ev('exportPDF(db.records.map(r=>r.id),db.meta)')
+ # Exercise the visible export button. A second script-only download can be blocked after the backup.
+ ev("page('reports');selectAll()")
+ assert ev("chosen().join()==db.records.map(r=>r.id).join()")
+ with page.expect_download(timeout=30000) as d:
+  page.get_by_role('button',name='导出 PDF',exact=True).click()
  d.value.save_as(out/'ReviewDemo.pdf')
  pdf=fitz.open(out/'ReviewDemo.pdf')
  assert count==len(pdf)==8,(count,len(pdf))

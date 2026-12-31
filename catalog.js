@@ -196,13 +196,17 @@ const defaultGroups = {
   inv: 'inv',
   storage: 'battery',
 };
+const climateDefaults = {temp:'23',rh:'56'};
+const windingCount = type => type==='ct' ? '5' : '3';
+const initialTaps = 'Ⅰ,Ⅱ,Ⅲ,Ⅳ,Ⅴ';
 function fresh(type) {
   const v = {
     nature: choices.nature[0],
     layout: choices.layout[0],
     date: localDate(),
-    count: type === 'ct' ? '5' : '3',
-    tap: 'Ⅰ,Ⅱ,Ⅲ,Ⅳ,Ⅴ',
+    ...climateDefaults,
+    count: windingCount(type),
+    tap: initialTaps,
     cells: '',
     verdict: '待复核',
   };
@@ -213,6 +217,8 @@ function fresh(type) {
 function terminals(r) {
   return range(Number(r.v.count)).map((i) => r.v['term' + i] || defaultTerminal(r, i));
 }
+// Ratio keys contain a zero-based phase followed by a zero-based winding.
+const ratioPlateKey = key => 'ratio'+(Number(key.split('_')[1])+1);
 function defaultTerminal(r, i) {
   return r.type === 'ct'
     ? i + 'S1—' + i + 'S2'
@@ -412,7 +418,7 @@ function groups(r) {
         '互感器的变比检查',
         ['相别 / 绕组', '额定变比', ct ? '一次 (A)' : '一次 (V)', ct ? '二次 (A)' : '二次 (V)', '实测变比'],
         phases.flatMap((p, n) =>
-          ts.map((t, i) => [p + ' ' + t, ...['ref', 'in', 'out', 'actual'].map((a) => a + n + '_' + i)]),
+          ts.map((t, i) => [p + ' ' + t, ...['=ref', 'in', 'out', 'actual'].map((a) => a + n + '_' + i)]),
         ),
       );
       grid('res', '绕组直流电阻', '绕组|A相 (Ω)|B相 (Ω)|C相 (Ω)', ['一次', ...ts]);
@@ -513,7 +519,7 @@ function groups(r) {
     ]);
     tri(
       'hv',
-      '直流高压发生器试验',
+      '直流参考电压及 0.75 倍直流参考电压下的泄漏电流',
       [
         ['minU', '标准 / 产品下限 (kV)'],
         ['refU', v.nature === '交接试验' ? '厂家实测 (kV)' : '初值或技术值 (kV)'],
@@ -526,7 +532,7 @@ function groups(r) {
         ['u3', 'U3mA (kV)'],
         ['ripple', '波纹系数 (%)'],
       ],
-      '按整支或分节分别建档。参考电压下限由 GB 11032 及产品文件确定。',
+      '整支、分节分别记录。初值用于核查，不列入报告。',
     );
     tri('counter', '放电计数器动作检查', [
       ['old', '动作前读数'],
@@ -821,4 +827,18 @@ function filled(v) {
 }
 function hasRow(v, row) {
   return row.slice(1).some((k) => !k.startsWith('=') && filled(v[k]));
+}
+
+// Reference fields by themselves are not evidence of a performed test.
+function hasTestData(g,v) {
+  return g.rows.some(row=>hasTestReading(g,row,v));
+}
+function hasTestReading(g,row,v) {
+  return row.slice(1).some((key,j)=>{
+    if (key.startsWith('=') || !filled(v[key]) || v[key].trim()==='/') return false;
+    if (g.id==='dc') return key.startsWith('Rd_');
+    if (g.id==='hv') return /^(u1|leak|u3)[ABC]$/.test(key);
+    if (g.id==='sectionU') return j===1 || j===4;
+    return true;
+  });
 }

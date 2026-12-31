@@ -7,6 +7,10 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.View;
 import android.webkit.*;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.io.*;
 
@@ -28,6 +32,10 @@ public class Main extends Activity {
   opts.setAllowUniversalAccessFromFileURLs(false);opts.setAllowFileAccessFromFileURLs(false);
   browser.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest req){return true;}
+   @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
+    if(view==browser)showRecovery(view,detail.didCrash());
+    return true;
+   }
   });
   browser.addJavascriptInterface(bridge,"Native");
   browser.setWebChromeClient(new WebChromeClient(){
@@ -43,7 +51,9 @@ public class Main extends Activity {
      }else{
       String[] accept=params.getAcceptTypes();
       String mime=accept.length>0&&accept[0].startsWith("image/")?"image/*":"*/*";
-      startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime),DOCUMENT);
+      Intent open=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime);
+      if(params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE)open.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
+      startActivityForResult(open,DOCUMENT);
      }
     }catch(Exception e){picker.onReceiveValue(null);picker=null;message("无法打开相机或文件，请从相册选择。");}
     return true;
@@ -51,7 +61,37 @@ public class Main extends Activity {
   });
   browser.loadUrl("file:///android_asset/index.html");
  }
- @Override public void onBackPressed(){browser.evaluateJavascript("if(typeof back==='function')back();else Native.home()",null);}
+ private void showRecovery(WebView failed,boolean crashed){
+  // Never call into the dead renderer or automatically repeat a failing launch.
+  browser=null;
+  picker=null;
+  bridge.cancelIncomplete();
+  ScrollView scroll=new ScrollView(this);
+  LinearLayout panel=new LinearLayout(this);
+  panel.setOrientation(LinearLayout.VERTICAL);
+  int gap=Math.round(24*getResources().getDisplayMetrics().density);
+  panel.setPadding(gap,2*gap,gap,gap);
+  TextView title=new TextView(this);
+  title.setText(crashed?"页面意外关闭":"系统已释放页面");
+  title.setTextSize(22);
+  panel.addView(title);
+  TextView hint=new TextView(this);
+  hint.setText("已保存在本机的记录会保留。重新打开后，请核对最后一次输入，未保存的内容可能丢失。\n\n如果反复出现，请更新 Android 系统 WebView 后再试。请勿清除应用数据。");
+  hint.setTextSize(16);
+  hint.setPadding(0,gap,0,gap);
+  panel.addView(hint);
+  Button retry=new Button(this);
+  retry.setText("重新打开场试通");
+  retry.setOnClickListener(v->{v.setEnabled(false);recreate();});
+  panel.addView(retry);
+  scroll.addView(panel);
+  setContentView(scroll);
+  failed.destroy();
+ }
+ @Override public void onBackPressed(){
+  if(browser==null){finish();return;}
+  browser.evaluateJavascript("if(typeof back==='function')back();else Native.home()",null);
+ }
  @Override protected void onActivityResult(int request,int status,Intent data){
   super.onActivityResult(request,status,data);
   Uri selected=status==RESULT_OK&&data!=null?data.getData():null;
@@ -61,11 +101,19 @@ public class Main extends Activity {
    selected=status==RESULT_OK&&Photo.path(this).length()>0?Photo.URI:null;
   }
   if(picker!=null){
-   picker.onReceiveValue(selected==null?null:new Uri[]{selected});
+   if(request==DOCUMENT && status==RESULT_OK && data!=null && data.getClipData()!=null){
+    ClipData files=data.getClipData();
+    java.util.ArrayList<Uri> items=new java.util.ArrayList<>();
+    for(int i=0;i<files.getItemCount();i++){
+     Uri uri=files.getItemAt(i).getUri();
+     if(uri!=null && "content".equals(uri.getScheme()))items.add(uri);
+    }
+    picker.onReceiveValue(items.isEmpty()?null:items.toArray(new Uri[0]));
+   }else picker.onReceiveValue(selected==null?null:new Uri[]{selected});
    picker=null;
   }
  }
- @Override public void onDestroy(){browser.destroy();Photo.path(this).delete();super.onDestroy();}
+ @Override public void onDestroy(){if(browser!=null)browser.destroy();Photo.path(this).delete();super.onDestroy();}
  public final class Bridge{
   private File temp;
   private FileOutputStream stream;
@@ -91,6 +139,7 @@ public class Main extends Activity {
     }catch(Exception e){discard();message("未找到系统文件管理器");}
    });
   }
+  synchronized void cancelIncomplete(){if(stream!=null)discard();}
   synchronized void discard(){
    try{if(stream!=null)stream.close();}catch(Exception ignored){}
    stream=null;if(temp!=null)temp.delete();temp=null;

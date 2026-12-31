@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import os
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.9.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-3.0.html')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page(viewport={'width':360,'height':760},locale='zh-CN')
@@ -90,7 +90,9 @@ with sync_playwright() as p:
    const saved=JSON.parse(localStorage.getItem(storeKey)).records.find(r=>r.id===cur.id);
    const rows=series(cur).flatMap(g=>g.rows.flat());
    for(const [key,value] of expected){
-    const ref=k==='tr' && /^[FP]d_/.test(key);
+    const ref=(k==='tr' && /^[FP]d_/.test(key)) || (k==='moa' && /^(refU|i0|minU)[ABC]$/.test(key));
+    if(k==='moa' && key.startsWith('minU') && !rows.some(s=>String(s).includes('≥'+Number(value)+' kV')))
+      throw Error('missing phase-specific lower bound '+value);
     if(saved.v[key]!==value || rows.includes(value)===ref)throw Error(k+' '+key+' '+value);
    }
    groups+=active(cur).length;

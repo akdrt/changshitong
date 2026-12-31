@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import fitz,os,json
 out=Path('dist')
-url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-2.9.html')
+url=os.getenv('APP_URL','http://127.0.0.1:8188/FieldTest-3.0.html')
 cases=[r for file in ('test.json','Examples.json') for r in json.loads((out/file).read_text())['records']]
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
@@ -67,7 +67,9 @@ with sync_playwright() as p:
  assert ev('''async()=>{const r=structuredClone(db.records[0]);delete r.v.code;r.v.layout='长兴原版';
     const part=(await bookPlan([r],db.meta)).parts[0];return part.fixed && part.count===2;}''')
  assert not ev("JSON.stringify(series(db.records[3])).includes('主绝缘交流耐压')")
- with page.expect_download(timeout=60000) as f:ev('exportPDF(db.records.map(r=>r.id),db.meta)')
+ ev("page('reports');selectAll()")
+ with page.expect_download(timeout=60000) as f:
+  page.get_by_role('button',name='导出 PDF',exact=True).click()
  f.value.save_as(out/'Station.pdf')
  pdf=fitz.open(out/'Station.pdf')
  assert len(pdf)==plan['total']==int(plan['spans'][-1].split('–')[-1])
@@ -89,7 +91,7 @@ with sync_playwright() as p:
  assert all(s in texts[5] for s in ('高压侧 Ⅲ','648.6','1.365','实测 (mΩ)','0.031','0.146'))
  assert not any(s in texts[5] for s in ('参考温度','上次 (mΩ)','出厂 (mΩ)','偏差 (%)','折算','647'))
  assert any(k.startswith('Pd_') and v=='647' for k,v in records[1]['v'].items())
- assert 'U1mA' in texts[6] and 'μL/L' in texts[9] and 'S-02' in texts[9]
+ assert 'U₁mA' in texts[6] and 'μL/L' in texts[9] and 'S-02' in texts[9]
  assert all(s in texts[12] for s in ('1.0002','0.9998','1.0001','0.2','0.12'))
  assert all(s in texts[14] for s in ('SF₆','直阻 (Ω)','分闸Ⅱ','回路电阻','μΩ'))
  assert '6742.5' in texts[15] and texts[15].count('支路 3')==2

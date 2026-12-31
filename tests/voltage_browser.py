@@ -6,7 +6,7 @@ with sync_playwright() as p:
  page=b.new_page(viewport={'width':380,'height':845},locale='zh-CN')
  errors=[]
  page.on('pageerror',lambda e:errors.append(str(e)))
- page.goto(os.getenv('APP_URL','http://127.0.0.1:8288/FieldTest-2.9.html'))
+ page.goto(os.getenv('APP_URL','http://127.0.0.1:8288/FieldTest-3.0.html'))
  page.context.set_offline(True)
  page.set_default_timeout(5000)
  ev=page.evaluate

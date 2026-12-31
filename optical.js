@@ -32,7 +32,7 @@ function readGlyph(mask, w, {x,y,width,height}) {
   const best=Math.max(...a);
   return {char:'0123456789-+<>?'[a.indexOf(best)],score:1/a.reduce((s,v)=>s+Math.exp(v-best),0)};
 }
-function digitMask(pic) {
+function digitMask(pic, quality={}, fraction=.48, aligned=false) {
   const canvas=document.createElement('canvas'), scale=Math.min(1400/pic.width,320/pic.height,2);
   const w=canvas.width=Math.round(pic.width*scale),h=canvas.height=Math.round(pic.height*scale);
   if(w<12||h<18) return;
@@ -59,7 +59,12 @@ function digitMask(pic) {
   const lo=Math.min(...edgeLight), hi=Math.max(...edgeLight);
   // Normalize a bright reflection along a light LCD. Reject saturated strips.
   const shine=lo>140 && hi-lo>25 && hi>205;
-  if(shine && hi>235)return;
+  if(shine && hi>235){
+    quality.reflection=true;
+    // Above this level the background has too little headroom for reliable
+    // local contrast recovery. Never infer digits through a clipped strip.
+    if(hi>243){quality.clipped=true;return;}
+  }
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const t=y/h, l=tl*(1-t)+bl*t,r=tr*(1-t)+br*t;
     const v=shine ? Math.min(255,Math.round(Math.max(0,edgeLight[x]-gray[y*w+x])*(255-lo)/(255-edgeLight[x]))) :
@@ -69,7 +74,7 @@ function digitMask(pic) {
   let peak=255, count=0;
   while(peak>0 && count<w*h*.018) count+=hist[peak--];
   if(peak<24)return;
-  const limit=Math.max(18,peak*.48);
+  const limit=Math.max(18,peak*fraction);
   const rows=new Uint32Array(h),cols=new Uint32Array(w);
   for(let i=0;i<gray.length;i++)if(gray[i]>limit){mask[i]=1;rows[Math.floor(i/w)]++;cols[i%w]++;}
   // Long straight grid rules must not become digits.
@@ -81,6 +86,7 @@ function digitMask(pic) {
     xs.push(i%w);ys.push(Math.floor(i/w));
   }
   if(xs.length<24 || xs.length>w*h*.48)return;
+  if(aligned)return {mask,w,h};
   // Search a small deskew range. Horizontal and vertical strokes give sharp projections.
   let best=-Infinity,slope=0;
   const bins=new Int32Array(w+h*2), binsY=new Int32Array(h+w*2);
@@ -135,8 +141,43 @@ function separateDots(mask,w,h) {
   }
   return dots;
 }
-function readNumericLine(pic) {
-  const image=digitMask(pic);
+// A narrow printed 1 with a rising flag can look like a 7 to the full-glyph
+// classifier. Only recheck a continuous vertical stem below a sloping flag.
+// A flat top (including a seven-segment 7) or a diagonal leg must not qualify.
+function printedOneStem(mask,w,{x,y,width,height}) {
+  if(height<30 || width<height*.24 || width>height*.52)return null;
+  const cut=Math.ceil(height*.35),end=Math.floor(height*.96);
+  let left=width,right=-1,flag=false;
+  for(let row=0;row<end;row++){
+    const offset=(y+row)*w+x;
+    let a=0,b=width-1;
+    while(a<width&&!mask[offset+a])a++;
+    if(a===width)return null;
+    if(row<cut){
+      // Use pixel centers so rounding a short, tilted tip does not add a full row.
+      const depth=(row+.5)/height, edge=(a+.5)/width;
+      if(depth<.04 && edge<.4)return null;
+      if(depth>=.06 && depth<.27 && edge<.15)flag=true;
+      continue;
+    }
+    while(!mask[offset+b])b--;
+    if(a<width*.43 || b+1<width*.84 || b-a+1<width*.14)return null;
+    // Rounding during deskew can leave small gaps inside an otherwise solid stroke.
+    let ink=0;
+    for(let i=a;i<=b;i++)ink+=mask[offset+i];
+    if(ink<(b-a+1)*.8)return null;
+    left=Math.min(left,a);right=Math.max(right,b);
+  }
+  if(!flag || right-left+1>width*.55)return null;
+  return {x:x+left,y:y+cut,width:right-left+1,height:end-cut};
+}
+function readNumericLine(pic, quality={}) {
+  const line=decodeNumericMask(digitMask(pic,quality));
+  if(!quality.reflection || !line)return line;
+  // Only offer a value when both a lighter and a darker mask agree.
+  return !line.includes(' ') && [.40,.56].every(t=>decodeNumericMask(digitMask(pic,{},t))===line)?line:'';
+}
+function decodeNumericMask(image, minimum=.91) {
   if(!image)return '';
   const {w,h,mask}=image, boxes=[];
   const dots=separateDots(mask,w,h);
@@ -171,11 +212,97 @@ function readNumericLine(pic) {
       line+='.';
     }else{
       const {char,score}=readGlyph(mask,w,b);
-      if(score<.91 || char==='?' || width>height*1.3 ||
+      if(score<minimum || char==='?' || width>height*1.3 ||
         (/[0-9]/.test(char) && (bh<height*.62 || y+bh<base-height*.4)))return '';
-      line+=char;
+      const stem=char==='7' && printedOneStem(mask,w,b);
+      if(stem){
+        const check=readGlyph(mask,w,stem);
+        if(check.char!=='1' || check.score<minimum)return '';
+        line+=check.char;
+      }else line+=char;
     }
     last=b;
   }
   return /^[+<>-]?\d+(?:\.\d+)?(?: [+<>-]?\d+(?:\.\d+)?)*$/.test(line)?line:'';
+}
+
+// Find the two long rules of a cropped row. Deskew before looking for
+// dividers, so a missing reading never shortens the list of cells.
+function readRuledRow(pic, count) {
+  const scale=Math.min(1,1800/pic.width,360/pic.height);
+  const w=Math.round(pic.width*scale),h=Math.round(pic.height*scale);
+  if(w<50 || h<24 || w<h)return null;
+  const canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  ctx.fillStyle='white';ctx.fillRect(0,0,w,h);
+  ctx.drawImage(pic,0,0,w,h);
+  const pixels=ctx.getImageData(0,0,w,h).data;
+  const dark=new Uint8Array(w*h);
+  for(let i=0;i<dark.length;i++)dark[i]=pixels[4*i+1]<200;
+  let best=0,slope=0;
+  const bins=new Uint16Array(h);
+  const step=Math.max(1,Math.floor(w/450));
+  // Test slopes up to about six degrees, at one-pixel end-to-end steps.
+  const range=Math.min(Math.floor(w*.11),h-1);
+  for(let offset=-range;offset<=range;offset++){
+    bins.fill(0);
+    for(let x=0;x<w;x+=step){
+      const dy=Math.round((x/w-.5)*offset);
+      for(let y=Math.max(0,dy);y<Math.min(h,h+dy);y++)
+        if(dark[y*w+x])bins[y-dy]++;
+    }
+    const peak=Math.max(...bins)*step;
+    if(peak>best){best=peak;slope=offset/w;}
+  }
+  if(best<w*.68)return null;
+  const error={error:'表格线不完整。请框选一整行并保留四边，或对照原图逐格填。'};
+  ctx.fillRect(0,0,w,h);
+  ctx.translate(w/2,h/2);ctx.rotate(-Math.atan(slope));
+  ctx.drawImage(pic,-w/2,-h/2,w,h);
+  const gray=ctx.getImageData(0,0,w,h).data;
+  function rules(length, span, index, vertical=false){
+    const lines=[];
+    for(let i=0;i<length;i++){
+      let n=0;
+      for(let j=0;j<span;j++)if(gray[4*index(i,j)+1]<205)n++;
+      if(n<span*.74 || (vertical && ![1,span-2].every(j=>[-1,0,1].some(d=>gray[4*index(i,j+d)+1]<205))))continue;
+      const last=lines[lines.length-1];
+      if(last && i-last.end<=2)last.end=i;
+      else lines.push({start:i,end:i});
+    }
+    return lines;
+  }
+  const bands=rules(h,w,(y,x)=>y*w+x);
+  if(bands.length!==2)return error;
+  const top=bands[0].end+1,bottom=bands[1].start;
+  if(bottom-top<18 || bottom-top<h*.3)return error;
+  const lines=rules(w,bottom-top,(x,y)=>(top+y)*w+x,true);
+  if(lines.length<2 || lines[0].start>w*.13 || lines[lines.length-1].end<w*.87)return error;
+  if(lines.length!==count+1)return {error:'检测到 '+(lines.length-1)+' 格，与填写格数不符。请核对原表格数和选区。'};
+  const cells=[];
+  // A whole-line reading may corroborate a cell, never place it.
+  const row=readNumericLine(pic).split(' ');
+  const values=[];
+  for(let i=0;i<count;i++){
+    const x=lines[i].end+3,y=top+2;
+    if(lines[i+1].start-x<20)return error;
+    const cell=document.createElement('canvas'), c=cell.getContext('2d',{willReadFrequently:true});
+    cells.push(cell);
+    cell.width=lines[i+1].start-x-2;cell.height=bottom-y-2;
+    c.drawImage(canvas,x,y,cell.width,cell.height,0,0,cell.width,cell.height);
+    const data=c.getImageData(0,0,cell.width,cell.height).data;
+    let ink=0;
+    for(let j=2;j<cell.height-2;j++)for(let k=2;k<cell.width-2;k++)
+      if(data[(j*cell.width+k)*4+1]<185)ink++;
+    if(!ink){values.push('/');continue;}
+    const v=decodeNumericMask(digitMask(cell,{},.48,true),.995);
+    const matches=v && !v.includes(' ') &&
+      v===decodeNumericMask(digitMask(cell,{},.38,true),.99) &&
+      v===decodeNumericMask(digitMask(cell,{},.59,true),.99);
+    if(matches)values.push(v);
+    else if(row.length===count && row[i]===readNumericLine(cell))values.push(row[i]);
+    else values.push('?');
+  }
+  return {values,cells};
 }
