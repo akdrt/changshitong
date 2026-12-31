@@ -261,6 +261,19 @@ function plate(r) {
       (key !== 'tempP' || useReference(r.v, 'previous')),
   );
 }
+const normalizeAsset = x => String(x||'').normalize('NFKC').trim().toUpperCase();
+const usableTag = x => /[A-Z0-9]/.test(normalizeAsset(x)) && !/^(0+|N\/?A|NONE|UNKNOWN|NULL|TBD)$/.test(normalizeAsset(x));
+function hardwareNumbers(r) {
+  if(!phasesPlate(r).length)return [normalizeAsset(r.v.serial)];
+  const scope=['ct','pt'].includes(r.type)?ctptScope(r.v):'ABC';
+  return [...scope].map(c=>normalizeAsset(r.v['no'+c]));
+}
+function deviceKey(r) {
+  const {v,type}=r, numbers=hardwareNumbers(r);
+  // Bay names and switch numbers can survive a physical replacement.
+  const anchor=filled(v.unit) && numbers.every(usableTag) ? '' : r.assetId||r.id;
+  return JSON.stringify([type,normalizeAsset(v.unit),normalizeAsset(v.code||v.location),numbers,anchor,...(numbers.length<3 && ['ct','pt'].includes(type)?[ctptScope(v)]:[])]);
+}
 function phasesPlate(r) {
   if (!['ct', 'pt', 'moa'].includes(r.type)) return [];
   const props = r.type === 'ct' ? ['no'] : r.type === 'moa' ? ['mod', 'no', 'made'] : ['no', 'made'];

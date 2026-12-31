@@ -77,8 +77,35 @@ function toast(text) {
   $('#toast').textContent = text;
   timer = setTimeout(() => ($('#toast').textContent = ''), text.length>24?3500:1800);
 }
-function storeBook(data, ids, trash=deletedTrials) {
-  localStorage.setItem(storeKey, JSON.stringify({...data, bookIds:[...ids],localEntry,localDefaults,deletedTrials:trash,lastBackup}));
+function storeBook(data, ids, trash=deletedTrials, entry=localEntry) {
+  localStorage.setItem(storeKey, JSON.stringify({...data, bookIds:[...ids],localEntry:entry,localDefaults,deletedTrials:trash,lastBackup}));
+}
+function storageUsage() {
+  try {
+    // Chromium localStorage charges key and value lengths. Other WebViews
+    // may use different quotas, so this estimate never gates a write.
+    let used=0;
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);
+      used+=key.length+(localStorage.getItem(key)?.length||0);
+    }
+    const ratio=used/(5*1024*1024);
+    return '<p id="storageUsage">本机存储约 '+Math.ceil(used/1024)+' KB / 5 MB（估算 '+(ratio*100).toFixed(1)+'%）</p>'+
+      (ratio>=.8?'<p class="notice">空间即将用完，请先导出备份，再清理历史记录和最近删除。</p>':'');
+  } catch {return '<p class="notice">无法读取本机存储，请先导出备份。</p>';}
+}
+// Do not publish a new task/profile or change field carry-over until the
+// complete book is on disk. Existing unsaved readings stay available to export.
+function saveNew(next,entry=localEntry) {
+  try {storeBook(next,selected,deletedTrials,entry);}
+  catch {
+    alert('本机存储不足或不可用，未新建。请先备份并清理历史记录。');
+    return false;
+  }
+  db=next;
+  localEntry=entry;
+  storageError=false;
+  return true;
 }
 function save() {
   try {
@@ -86,7 +113,7 @@ function save() {
     storageError = false;
   } catch {
     storageError = true;
-    toast('本机存储不可用，请立即导出备份');
+    toast('更改未保存，离开前请导出备份并清理空间');
   }
   if ($('#saved')) $('#saved').textContent = storageError ? '保存失败，请备份' : '已保存到本机';
 }
@@ -117,7 +144,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.7 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.8 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">有更改未保存或存储不可用，请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, assets:assetPage, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -237,15 +264,38 @@ function records(q) {
       .toLowerCase()
       .includes(q.toLowerCase().trim()),
   );
-  $('#records').innerHTML = records.length
-    ? '<div class="stack">' + records.map(r=>'<div class="taskItem">'+recordLine(r)+taskLink(r)+'</div>').join('') + '</div>'
-    : `<div class="empty">${icon('form')}<h3>${q ? '没有匹配的记录' : '此分类暂无任务'}</h3><p>${q ? '请更换关键词' : '选择设备开始填写。'}</p></div>`;
+  const list=$('#records');
+  if(!records.length){
+    list.innerHTML=`<div class="empty">${icon('form')}<h3>${q ? '没有匹配的记录' : '此分类暂无任务'}</h3><p>${q ? '请更换关键词' : '选择设备开始填写'}</p></div>`;
+    return;
+  }
+  // Reuse the unchanged cards while typing. A new inspection snapshot
+  // invalidates the card, including its progress and completion state.
+  list.cards??=new WeakMap();
+  const cards=records.map(r=>{
+    const result=inspect(r);
+    let card=list.cards.get(result);
+    if(!card){
+      card=document.createElement('div');
+      card.className='taskItem';
+      card.innerHTML=recordLine(r,false,result)+taskLink(r);
+      list.cards.set(result,card);
+    }
+    return card;
+  });
+  let stack=list.firstElementChild;
+  if(!stack?.classList.contains('stack')){
+    stack=document.createElement('div');
+    stack.className='stack';
+    list.replaceChildren(stack);
+  }
+  if(stack.childElementCount!==cards.length || cards.some((card,i)=>card!==stack.children[i]))
+    stack.replaceChildren(...cards);
 }
 const rid = (id) => db.records.find((r) => r.id === id);
-function recordLine(r, select = false) {
+function recordLine(r, select = false, result = inspect(r)) {
   const id = r.id,
     { v } = r,
-    result = inspect(r),
     n = result.warnings.length,
     status = v.verdict==='合格' && passBlockers(r,result).length ? '待复核' : v.verdict;
   return `<div class="record">${select ? `<input aria-label="选择记录" type="checkbox" ${selected.has(id) ? 'checked' : ''} onchange="choose('${id}',this.checked)">` : glyph(r.type)}<button class="grow" onclick="${select ? 'this.previousElementSibling.click()' : `edit('${id}')`}">${esc(v.location || kinds[r.type])}${trialLabel(v)?'<span class="trialLabel">'+trialLabel(v)+'</span>':''}<small>${select?'<span class="bookIndex" data-id="'+id+'"></span>':''}${[v.unit, v.location ? kinds[r.type] : '', voltageText(r), v.date || (r.planDate && '计划 '+r.planDate), select && v.code, v.tester].filter(Boolean).map(x=>'<span class="entryText">'+esc(x)+'</span>').join(' · ')}</small></button><small class="${n ? 'warn' : ''}">${n ? n + ' 项异常' : esc(status)}</small>${select ? '' : btn('更多', `menu('${id}')`, 'icon', 'more')}</div>`;
@@ -278,17 +328,52 @@ function confirmMoaArchive(id) {
       ...phasesPlate(source).flatMap(row=>row.slice(1))]) {
       if (filled(source.v[key])) next.v[key]=source.v[key];
     }
-    start(next,true);
-    if (!storageError) toast('已另建'+nature+'，原记录已保留');
+    if (start(next,true)) toast('已另建'+nature+'，原记录已保留');
   };
 }
-function removeRecord(id) {
-  if (!confirm('移到最近删除？本机可恢复最近 10 条任务。')) return;
-  const next={...db,records:db.records.filter(r=>r.id!==id)};
-  const trash=[rid(id),...deletedTrials].slice(0,10), ids=new Set(selected);
-  ids.delete(id);
-  try{storeBook(next,ids,trash);}catch{return toast('本机存储不足，未删除');}
+// If a pending edit has outgrown the entire freed space, also try the
+// deletion against the last saved book. Keep all other live edits in memory
+// with the failed-save warning until they fit, or the user backs them up.
+function persistCleanup(next,ids,trash,removeId) {
+  try {
+    storeBook(next,ids,trash);
+    storageError=false;
+  } catch {
+    try {
+      const saved=JSON.parse(localStorage.getItem(storeKey));
+      if(!saved || !Array.isArray(saved.records))return false;
+      if(removeId){
+        saved.records=saved.records.filter(r=>r.id!==removeId);
+        if(saved.bookIds)saved.bookIds=saved.bookIds.filter(id=>id!==removeId);
+      }
+      if(!trash.length && saved.deletedTrials)saved.deletedTrials=[];
+      localStorage.setItem(storeKey,JSON.stringify(saved));
+      storageError=true;
+    } catch {return false;}
+  }
   db=next;selected=ids;deletedTrials=trash;
+  return true;
+}
+function removeRecord(id) {
+  const record=rid(id);
+  if(!record)return;
+  const next={...db,records:db.records.filter(r=>r.id!==id)}, ids=new Set(selected);
+  ids.delete(id);
+  if(!storageError){
+    if(!confirm('移到最近删除？本机可恢复最近 10 条任务。'))return;
+    const trash=[record,...deletedTrials].slice(0,10);
+    try {
+      storeBook(next,ids,trash);
+      db=next;selected=ids;deletedTrials=trash;
+      return page();
+    } catch { /* Request explicit permission before bypassing recovery. */ }
+  }
+  if(!confirm('本机空间不足，改为永久删除此记录（不进最近删除）？\n'+deviceTitle(record)+'\n此操作无法撤销，请先备份。'))return;
+  if(!persistCleanup(next,ids,deletedTrials,id))return alert('存储不可用，未删除。请先导出备份。');
+  if(storageError && deletedTrials.length &&
+      confirm('记录已删除，仍有更改未保存。是否永久清空最近删除的 '+deletedTrials.length+' 条记录以腾出空间？')){
+    if(!persistCleanup(next,ids,[],id))alert('未能清空最近删除，请导出备份。');
+  }
   page();
 }
 function canRetest(r){
@@ -396,12 +481,12 @@ function applyDefaults(r,copied) {
 // Neither the pointer nor the carried-field flags leave this phone.
 function start(r, copied=false) {
   const last=rid(localEntry.id)?.v;
-  localEntry={id:r.id,carried:[]};
+  const entry={id:r.id,carried:[]};
   applyDefaults(r,copied);
   const carry=k=>{
     if (filled(last?.[k]) && !isPreset(last,k)) {
       r.v[k]=last[k];
-      localEntry.carried.push(k);
+      entry.carried.push(k);
     }
   };
   if (!copied && !filled(r.v.unit)) carry('unit');
@@ -411,9 +496,9 @@ function start(r, copied=false) {
     if (!r.v.preset_tester) carry('tester');
     carry('weather');
   }
-  db.records.unshift(r);
-  save();
+  if(!saveNew({...db,records:[r,...db.records]},entry))return false;
   edit(r.id, !copied);
+  return true;
 }
 function edit(id, creating=false) {
   commitActiveStructure();
@@ -1158,7 +1243,8 @@ function reports() {
   count();
 }
 function count() {
-  const ids=chosen(), rs=ids.map(rid);
+  const byId=new Map(db.records.map(r=>[r.id,r]));
+  const rs=[...selected].map(id=>byId.get(id)).filter(Boolean), ids=rs.map(r=>r.id);
   const defaults=bookDefaults(rs);
   for (const [key,value] of Object.entries(defaults)) {
     const control=$('[data-bind="meta"][data-key="'+key+'"]');
@@ -1185,7 +1271,11 @@ function count() {
   if(rs.some(r=>r.v.verdict==='待复核'))warnings.push('含待复核分项，汇编标记为草稿');
   if(n)warnings.push(n+' 份有异常');
   $('#bookStatus').innerHTML=ids.length?'<div class="'+(warnings.length?'notice':'info')+'">封面 → 签审 → 检测概况 → 目录 → '+ids.length+' 份分项报告'+(warnings.length?'<br>'+warnings.join('，'):'')+'</div>':'';
-  all('.bookIndex').forEach(el=>{const i=ids.indexOf(el.dataset.id);el.textContent=i>=0?'第 '+(i+1)+' 份 · ':'';});
+  const order=new Map(ids.map((id,i)=>[id,'第 '+(i+1)+' 份 · ']));
+  for(const el of all('.bookIndex')){
+    const label=order.get(el.dataset.id)||'';
+    if(el.textContent!==label)el.textContent=label;
+  }
 }
 function choose(id, on) {
   if (on) selected.add(id);
@@ -1227,16 +1317,16 @@ function library() {
    )
    .join('')}
  <details><summary>自动核查的适用范围</summary><p>按设备及试验性质核对电压等级。额定电压、系统电压和电缆 U₀/U 分开取值。变压器油需确认油样状态及电极，介损需核对温度、结构及测量电压。具体条件和条款见试验项目页。</p><p>预试（DL）包括浇注式与 SF₆ 电流互感器、固态电磁式电压互感器绝缘，变压器直阻，真空断路器回路及线圈，35 kV 及以下橡塑电缆，部分无间隙及线路带串联间隙避雷器等数值条件。见表 5–7、12、14、18、26、42、51、53。</p><p class="mt">交接（GB）包括变压器直阻、互感器绝缘、真空断路器弹跳与线圈绝缘、传动杆绝缘、橡塑电缆护层、金属氧化物避雷器等。参见 8.0.4、10.0.3、11.0.5–6、14.0.2、17.0.3、20.0.3–5。</p><p class="mt">核查仅供辅助，非全条文判定。请依据有效标准、厂家文件及具体设备条件人工审核。样表中的限值不自动用作通用标准。铭牌电压、容量等请按标注单位仅填数字。</p></details>
- ${panel('本机数据', `<p>${db.records.length} 条任务 · ${equipmentIndex().length} 台设备</p>
+ ${panel('本机数据', `${storageUsage()}<p>${db.records.length} 条任务 · ${equipmentIndex().length} 台设备</p>
  ${backupDue()?'<p class="notice">建议每周备份，换机或卸载前请先导出。</p>':''}
  <div class="actions">${btn('备份与恢复', 'backup()', 'tint', 'save')}${btn('最近删除 ('+deletedTrials.length+')','showTrash()')}</div>
  <small>${lastBackup?'上次确认备份 '+esc(lastBackup):'尚未确认备份'}</small>${btn('已核实备份文件','confirmBackup()')}`)}
- <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.7 · 离线版</p>`;
+ <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.8 · 离线版</p>`;
 }
 function backup() {
   pop(
     '备份与恢复',
-    `<p class="mt">备份含设备档案与试验记录，不含照片和最近删除。导入会追加数据。</p><div class="actions mt">${btn('导出备份', 'exportBackup()', 'primary', 'save')}${btn('导入 JSON', 'importBackup()', 'tint')}</div>`,
+    `<p class="mt">备份含设备档案与试验记录，不含照片和最近删除。导入时跳过重复记录和档案。</p><div class="actions mt">${btn('导出备份', 'exportBackup()', 'primary', 'save')}${btn('导入 JSON', 'importBackup()', 'tint')}</div>`,
   );
 }
 function exportBackup() {
@@ -1259,23 +1349,25 @@ function pickFile(accept, callback, camera = false, multiple = false) {
   input.click();
 }
 function importBackup() {
-  pickFile('application/json', async (f) => {
+  pickFile('.json,application/json', async f=>{
     try {
-      const imported = await readRecordFile(f);
-      if (imported.format === handoffFormat) return reviewHandoffs([imported]);
-      const ids = new Set([...db.records,...(db.devices||[])].map((r) => r.id));
-      for (const r of [...imported.records,...imported.devices]) {
-        if (typeof r.id !== 'string' || !/^[a-z0-9]+$/.test(r.id) || ids.has(r.id)) r.id = uid();
-        ids.add(r.id);
-      }
-      if (!confirm('将追加 ' + imported.records.length + ' 条记录、'+imported.devices.length+' 份设备档案，保留本机已有数据。继续？')) return;
-      const result = { devices:imported.devices.concat(db.devices||[]), records: imported.records.concat(db.records), meta: { ...imported.meta, ...db.meta } };
-      storeBook(result, selected);
-      db = result;
-      storageError = false;
+      const imported=await readRecordFile(f);
+      if(imported.format===handoffFormat)return reviewHandoffs([imported]);
+      const plan=backupPlan(imported,db);
+      const message=[
+        '新增 '+plan.records+' 条记录、'+plan.devices+' 份设备档案。',
+        '跳过重复 '+plan.skippedRecords+' 条记录、'+plan.skippedDevices+' 份设备档案。',
+        plan.conflicts?'同一设备有 '+plan.conflicts+' 份档案内容不同，将保留本机档案。':'',
+        plan.collapsed?'合并本机完全重复的设备档案 '+plan.collapsed+' 份。':'',
+        '保留本机已填报告信息，空白项从备份补齐。继续？'
+      ].filter(Boolean).join('\n');
+      if(!confirm(message))return;
+      storeBook(plan.result,selected);
+      db=plan.result;
+      storageError=false;
       page();
-      toast('导入完成');
-    } catch (e) {
+      toast('恢复完成，新增记录 '+plan.records+' 条、设备档案 '+plan.devices+' 份');
+    } catch {
       alert('未导入。请检查备份格式及本机剩余空间。');
     }
   });

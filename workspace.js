@@ -1,18 +1,5 @@
 'use strict';
 // Profiles are stored separately. Old trials are indexed without rewriting them.
-const normalizeAsset = x => String(x||'').normalize('NFKC').trim().toUpperCase();
-const usableTag = x => /[A-Z0-9]/.test(normalizeAsset(x)) && !/^(0+|N\/?A|NONE|UNKNOWN|NULL|TBD)$/.test(normalizeAsset(x));
-function hardwareNumbers(r) {
-  if(!phasesPlate(r).length)return [normalizeAsset(r.v.serial)];
-  const scope=['ct','pt'].includes(r.type)?ctptScope(r.v):'ABC';
-  return [...scope].map(c=>normalizeAsset(r.v['no'+c]));
-}
-function deviceKey(r) {
-  const {v,type}=r, numbers=hardwareNumbers(r);
-  // Bay names and switch numbers can survive a physical replacement.
-  const anchor=filled(v.unit) && numbers.every(usableTag) ? '' : r.assetId||r.id;
-  return JSON.stringify([type,normalizeAsset(v.unit),normalizeAsset(v.code||v.location),numbers,anchor,...(numbers.length<3 && ['ct','pt'].includes(type)?[ctptScope(v)]:[])]);
-}
 function equipmentIndex() {
   const map=new Map();
   for (const r of [...(db.devices||[]),...db.records]) {
@@ -49,17 +36,17 @@ function carryMeters(source,r) {
 }
 function registerDevice(r,copied=false) {
   if (r.type==='instrument') return toast('仪器日志请在任务页导入');
-  if (!db.devices) db.devices=[];
+  const devices=db.devices||[];
   applyDefaults(r,copied);
-  const last=db.devices.find(d=>filled(d.v.unit)) || rid(localEntry.id);
+  const last=devices.find(d=>filled(d.v.unit)) || rid(localEntry.id);
   const unit=$('#station')?.value || last?.v.unit;
   if(!copied && filled(unit))r.v.unit=r.v.preset_unit=unit;
   for (const k of ['date','tester','temp','rh','weather']) {
     delete r.v[k]; delete r.v['preset_'+k];
   }
-  db.devices.unshift(r);
-  save();
+  if(!saveNew({...db,devices:[r,...devices]}))return false;
   editProfile(r);
+  return true;
 }
 function editProfile(r) {
   commitActiveStructure();
@@ -79,8 +66,9 @@ function profilePage() {
 }
 function removeProfile() {
   if (!isProfile() || !confirm('移除这份设备档案？原试验记录会保留在台账中。')) return;
-  db.devices=db.devices.filter(r=>r!==cur);
-  save(); page('assets');
+  const next={...db,devices:db.devices.filter(r=>r!==cur)};
+  try {storeBook(next,selected);}catch{return alert('存储不可用，未移除档案。请先导出备份。');}
+  db=next;storageError=false;page('assets');
 }
 function deviceTitle(r) {
   return r.v.location || r.v.code || kinds[r.type];
@@ -428,13 +416,13 @@ function showTrash(){
     const next={...db,records:[restored,...db.records]};
     const remaining=deletedTrials.filter((_,j)=>j!==i);
     try{storeBook(next,selected,remaining);}catch{return toast('本机存储不足，未恢复');}
-    deletedTrials=remaining;db=next;page();toast('已恢复任务');
+    deletedTrials=remaining;db=next;storageError=false;page();toast('已恢复任务');
   });
 }
 function emptyTrash(){
   if(!confirm('永久删除已移除的任务？此操作无法撤销。'))return;
-  try{storeBook(db,selected,[]);}catch{return toast('存储不可用');}
-  deletedTrials=[];page('library');
+  if(!persistCleanup(db,selected,[]))return alert('存储不可用，未清空。请先导出备份。');
+  page('library');
 }
 function backupDue(){
   return (db.records.length||db.devices?.length) &&

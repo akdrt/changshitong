@@ -82,7 +82,18 @@ function nominalRatio(value,type) {
   const ratio=a*scale(ua)/(b*scale(ub));
   return Number.isFinite(ratio) && ratio>0?ratio:null;
 }
+// Entries are weakly held and never persisted. Check all nested fields,
+// including tools and per-project overrides, even on direct edits/imports.
+const inspectionCache=new WeakMap();
 function inspect(r) {
+  const snapshot=JSON.stringify(r);
+  const hit=inspectionCache.get(r);
+  if(hit?.snapshot===snapshot)return hit.result;
+  const result=inspectRecord(r);
+  inspectionCache.set(r,{snapshot,result});
+  return result;
+}
+function inspectRecord(r) {
   const { v, raw: rows } = recordView(r),
     k = r.type,
     gb = v.nature === '交接试验',

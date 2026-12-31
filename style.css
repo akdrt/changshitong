@@ -1223,6 +1223,10 @@ label:focus-within, label:focus-within .fieldUnit { color: var(--blue); }
 .transferItem details { margin:6px 0 0 32px; padding:5px 8px; border-radius:8px; }
 .transferItem summary { font-size:14px; color:var(--blue); }
 .transferItem p { margin:6px 0; }
+.transferDiff { padding:8px 0; margin-bottom:10px; border-bottom:1px solid var(--line); }
+.transferDiff p { font-size:14px; white-space:pre-wrap; }
+.transferDiff span { color:var(--blue); font-weight:500; }
+.transferDiff mark { background:#ffefbf; color:#633f00; border-radius:3px; }
 
 .ratioCalculated::before { content:'计算'; float:right; color:var(--blue); font-size:13px; font-weight:500; }
 .measure .ratioCalculated input::placeholder { color:#134582; opacity:1; }

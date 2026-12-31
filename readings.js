@@ -390,7 +390,8 @@ function importReadings(index) {
     if(!plan || target!==cur || !$('#checkedImport')?.checked)return;
     if(plan.overwrites && !confirm('将覆盖 '+plan.overwrites+' 个原读数，继续导入？'))return;
     if(plan.rec) {
-      modal.close();start(plan.rec);goto(2);
+      if(!start(plan.rec))return;
+      goto(2);
     } else {
       Object.assign(target.v,Object.fromEntries(plan.changes));
       invalidate();save();modal.close();
