@@ -1,12 +1,26 @@
 'use strict';
-const numeric = (s) => (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(String(s).trim()) && isFinite(+s) ? +s : null);
+// Convert only the keypad's full-width characters. NFKC would also turn
+// superscripts and circled numbers into ordinary digits. Keep the source intact.
+function numberText(value) {
+  return String(value ?? '').trim().replace(/[０-９＋－．＝＜＞]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0))
+    .replace(/−/g,'-').replace(/≥/g,'>=').replace(/≤/g,'<=');
+}
+function numeric(value) {
+  const text=numberText(value);
+  return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text) && Number.isFinite(+text) ? +text : null;
+}
+function meterReading(raw) {
+  const text=numberText(raw), op=text.match(/^(?:>=|<=|<|>)/)?.[0] || '';
+  const value=numeric(text.slice(op.length));
+  return value===null ? null : {op,value};
+}
 const trimNum = (n, d = 3) => (Number.isFinite(n) ? String(+n.toFixed(d)) : '');
 const pct = (x, y) => (x / y - 1) * 100;
 function validDay(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value||'') && Number.isFinite(Date.parse(value)) &&
     new Date(value).toISOString().slice(0,10)===value;
 }
-const recorded=value=>filled(value) && value.trim()!=='/';
+const recorded=value=>filled(value) && !/^[／/]$/.test(value.trim());
 function signatureChecks(v) {
   const errors=[];
   if(!validDay(v.date))errors.push(['date','填写有效试验日期']);
@@ -23,7 +37,22 @@ function outcome(value) {
   if(/^(?:(?:耐压|交流耐压|耐压试验|试验)?(?:合格|通过|正常|成功)|符合要求|无异常|未见异常|OK|PASS)$/i.test(text) ||
     /^(?:无|未|未见|未发生|未出现)(?:击穿|闪络)(?:(?:、|,|和|及|或)?(?:无|未|未见|未发生|未出现)?(?:击穿|闪络))?(?:现象)?$/.test(text))
     return 'pass';
-  return /不合格|未通过|不通过|不符合|不正常|击穿|闪络|失败|异常|不一致|^否$|FAIL/i.test(text)?'fail':'unknown';
+  if(/不合格|未合格|未通过|不通过|不符合|未符合|不满足|未满足|不成功|未成功|不正常|击穿|闪络|失败|异常|不一致|拒动|误动|绝缘损坏|^否$|FAIL/i.test(text))return 'fail';
+  return /未试验|未进行|未做|未测(?:试|量)?$|未完成|待复核|待确认|待测|待试验|未检(?:查|验)?$|未验证|未执行|未开展|未判定|待定/.test(text)?'pending':'unknown';
+}
+// Map only the voltage, frequency and duration belonging to this result.
+// A resistance measurement alone does not imply a withstand test.
+const withstandPhases = {
+  ac: ['result','volt','freq','time'],
+  freq: ['result','testU'],
+  sheath: ['coverOk','coverU','coverT'],
+  basic: ['acOk','acU','acF','acT'],
+};
+function withstandInputs(id,row,key) {
+  const spec=withstandPhases[id];
+  if(spec && key===spec[0]+key.slice(-1))return spec.slice(1).map(prefix=>prefix+key.slice(-1));
+  // Both switchgear grids end in voltage, duration and result.
+  if((id==='break'||id==='ringIR') && key===row[row.length-1])return row.slice(-3,-1);
 }
 // Both sides must use the same unit system. More complex/multi-ratio
 // nameplates are left for review rather than guessed from a partial match.
@@ -80,10 +109,8 @@ function inspect(r) {
     const product=ref.includes('同时核实产品条件') ? (u===750?' 且符合产品条件':' 或按产品条件') : '';
     if (!/^w\d+[ABC][01]$/.test(key) || numeric(conditionValue(r,'w',meterKey(r,'w',key)))===2500)
       specify(key,quantity+prefix+bound+(unit==='%'?'%':unit?' '+unit:'')+product);
-    const raw = v[key].trim().replace(/＞/g, '>').replace(/＜/g, '<').replace(/≥/g, '>=').replace(/≤/g, '<=');
-    const match = raw.match(/^(>=|<=|<|>)?\s*([+-]?(?:\d+\.?\d*|\.\d+))$/);
-    const value = match ? +match[2] : NaN,
-      op = match?.[1],
+    const reading=meterReading(v[key]);
+    const {value,op}=reading || {},
       min = lo ?? -Infinity,
       max = hi ?? Infinity;
     const lower = op?.startsWith('>'),
@@ -102,7 +129,7 @@ function inspect(r) {
     emit(
       key,
       `${name} ${v[key]}，要求 ${target} · ${ref}`,
-      !match ? 'review' : fail ? 'warn' : ok ? 'ok' : 'review',
+      !reading ? 'review' : fail ? 'warn' : ok ? 'ok' : 'review',
     );
   }
   function compare(key, name, meas, ref, bound, source) {
@@ -397,16 +424,6 @@ function inspect(r) {
       if(!yes('basis'))requireForPass('补充该绝缘类型的交流耐压试验依据');
     }
     if(!u || !yes('rating'))requireForPass('核对电缆系统电压和铭牌 U₀/U');
-    for(const c of ABC){
-      const missing=['volt','freq','time'].filter(p=>!(n(p+c)>0));
-      if(missing.length)requireForPass(c+'相耐压电压、频率、时间应为正数');
-      const status=outcome(v['result'+c]);
-      if(status==='missing'||status==='unknown'){
-        const msg=c+'相耐压结果'+(status==='missing'?'未填':'不明确')+'，请明确填写通过或未通过';
-        issue('result'+c,msg);
-        requireForPass(msg);
-      }
-    }
   }
   const vlf=k==='cable' && on('ac') ? ABC.filter(c=>n('freq'+c)===0.1) : [];
   if(vlf.length){
@@ -487,7 +504,7 @@ function inspect(r) {
       }
       if(on('ir')){
         const raw=v['body'+c];
-        if(!meterSymbol(raw) && !/^(?:[<>]=?|≥|≤)?\s*(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(raw||'').normalize('NFKC').trim()))
+        if(!meterSymbol(raw) && !meterReading(raw))
           requireForPass(c+'相请填本体绝缘实测值');
       }
       if(on('hv') && !(n('u1'+c)>0 && n('leak'+c)!==null && n('leak'+c)>=0))
@@ -652,20 +669,42 @@ function inspect(r) {
       if (n(a + 3) > 0) limit(a + 2, '线圈直阻 (Ω)', 0, n(a + 3), '厂家上限');
     }
   for (const g of rows)
-    for (const [name, key, ...rest] of g.rows) {
+    for (const row of g.rows) {
+      const [name,key,...rest]=row;
       if (g.id.startsWith('extra') || ['ground', 'bond'].includes(g.id)) {
         const lo = g.id.startsWith('extra') ? n(rest[1]) : null,
           hi = n(g.id.startsWith('extra') ? rest[2] : rest[0]);
         if (lo !== null && hi !== null && lo > hi) emit(key, name + ' 上下限倒置', 'warn');
         else if (lo !== null || hi !== null) limit(key, name, lo, hi, '自定义限值');
       }
-      for (const [i,a] of [key,...rest].entries()){
-        if(!yes(a) || a.startsWith('='))continue;
-        const explicit=/^(不合格|未通过|不通过|异常|否|不正常|击穿|闪络|不一致)$/.test(v[a].trim());
-        const resultField=/结果|结论|是否正常|动作情况|一致性/.test(g.heads[i+1]+' '+name) ||
-          /^(?:result|acOk|coverOk|ok|match)[ABC]$/.test(a);
-        if(explicit || (resultField && outcome(v[a])==='fail'))
-          emit(a, name+' · '+g.heads[i+1]+' · '+v[a], 'warn');
+      for (const [i,a] of row.entries()){
+        if(!i || a.startsWith('='))continue;
+        const inputs=withstandInputs(g.id,row,a);
+        const label=name+' · '+g.heads[i];
+        const resultField=inputs || /结果|结论|是否正常|动作情况|一致性/.test(g.heads[i]) ||
+          /^(?:ok|match)[ABC]$/.test(a);
+        if(!resultField){
+          if(yes(a) && /^(不合格|未通过|不通过|异常|否|不正常|击穿|闪络|不一致)$/.test(v[a].trim()))
+            emit(a,label+' · '+v[a],'warn');
+          continue;
+        }
+        if(!yes(a) && !(inputs && (g.id==='ac' || inputs.some(yes))))continue;
+        const status=outcome(v[a]);
+        if(status==='fail'){
+          emit(a,label+' · '+v[a],'warn');
+          continue;
+        }
+        if(status==='pending' || (inputs && status!=='pass')){
+          const msg=label+(status==='missing'?'未填':'未确认通过')+'，请核对试验结果';
+          issue(a,msg);
+          requireForPass(msg);
+        }
+        const invalid=inputs?.find(k=>!(n(k)>0));
+        if(invalid){
+          const msg=label+'，请补全有效的耐压'+(inputs.length===1?'电压':inputs.length===2?'电压和时间':'电压、频率和时间');
+          issue(invalid,msg);
+          requireForPass(msg);
+        }
       }
     }
   if (on('meterLog')) {
@@ -710,7 +749,7 @@ function inspect(r) {
       if (g.formula === 'capacity') {
         if (!yes(keys[5]) || !yes(keys[6])) issue(keys[5],label + ' 请记录放电终止条件与实际停止原因，放出占比不代表容量鉴定。');
         if (!filled(calc[keys[4]])) issue(keys[0],label + ' 请核对恒流、时长和额定容量，均需为正数。');
-        const rated = v.capacity?.trim().match(/^(\d+(?:\.\d+)?)\s*Ah$/i);
+        const rated = numberText(v.capacity).match(/^(\d+(?:\.\d+)?)\s*Ah$/i);
         if (rated && val(2) > 0 && +rated[1] !== val(2))
           issue(keys[2],label + ' 额定容量与铭牌不一致，请核对倍率与规格。');
       }

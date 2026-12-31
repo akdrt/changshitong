@@ -116,7 +116,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.2 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.3 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, assets:assetPage, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -739,7 +739,7 @@ function measurementFields(g, row, refs) {
         ct?'一次电流 (A)':'一次电压 (V)',ct?'二次电流 (A)':'二次电压 (V)','实测变比'][j];
     }
     return `<label data-field="${kind}">${fieldCaption(caption)}<input data-bind="v" data-key="${esc(key)}"
-      aria-label="${esc(row[0]+' '+(g.id==='ratio'?caption:g.heads[j]))}" ${isIRCell(g,row,j)?'list="meterSymbols"':g.id==='ac' && /^result[ABC]$/.test(key)?'list="acResults"':''}
+      aria-label="${esc(row[0]+' '+(g.id==='ratio'?caption:g.heads[j]))}" ${isIRCell(g,row,j)?'list="meterSymbols"':withstandInputs(g.id,row,key)?'list="acResults"':''}
       maxlength="80" ${auto ? 'readonly placeholder="自动"' : ''} value="${esc(cur.v[key])}"></label>`;
   }
   const columns = row.slice(1).map((_,i)=>i+1);
@@ -758,7 +758,7 @@ function tests() {
   return (
     `<div class="spread testBar"><h2>已选 ${gs.length} 项</h2><div class="actions">${btn('填写说明','entryHelp()')}${btn('选择项目', 'chooseTests()', 'tint', 'plus')}</div></div>` +
     voltageSummary(cur) + comparisonOptions(referenceKinds(cur)) +
-    (cur.type==='cable' && cur.on.includes('ac')?'<datalist id="acResults"><option>通过</option><option>未通过</option><option>未试验</option><option>待复核</option></datalist>':'')+
+    '<datalist id="acResults"><option>通过</option><option>未通过</option><option>未试验</option><option>待复核</option></datalist>'+
     (hasIRFields(cur)?'<datalist id="meterSymbols"><option value="∞"></option><option value="OL"></option><option value="超量程"></option></datalist>':'') +
     gs.map((g,i) => `<details ${i === 0 ? 'open' : ''}><summary><span class="grow">${g.id === 'w' && cur.type!=='box' ? '绕组绝缘电阻与交流耐压' : esc(g.title)}</span><small id="status${g.id}"></small></summary>
  ${projectOptions(g)}${g.hint && !['w','dc'].includes(g.id) ? `<p class="levelNote">${esc(g.hint)}</p>` : ''}${!g.rows.length ? btn('请先补全铭牌', 'goto(1)') : `<div class="actions fieldActions">${fieldButtons(g,i)}${btn('批量录入', 'batchEntry('+i+')', 'tint')}${btn('导入数据', 'importReadings('+i+')', '')}</div>`}
@@ -858,8 +858,21 @@ function refresh() {
     const blocked=passBlockers(cur,a);
     const status=$('#passStatus'), verdict=$('[data-key="verdict"]');
     verdict.querySelector('option[value="合格"]').disabled=blocked.length>0;
+    // Preserve imported evidence. A separate placeholder lets the reviewer
+    // explicitly choose 待复核 before exporting a draft.
+    const stale=blocked.length && cur.v.verdict==='合格';
+    const placeholder=verdict.querySelector('option[value=""]');
+    if(stale && !placeholder){
+      const option=new Option('待重新确认','',false,true);
+      option.disabled=true;
+      verdict.prepend(option);
+      verdict.value='';
+    }else if(!stale && placeholder){
+      placeholder.remove();
+      verdict.value=cur.v.verdict;
+    }
     status.hidden=!blocked.length;
-    status.textContent=blocked.length?(cur.v.verdict==='合格'?'原合格结论需重新审核。':'暂不能选合格。')+blocked.join('。')+'。':'';
+    status.textContent=blocked.length?(stale?'原合格结论需重新审核。选“待复核”可导出草稿。':'暂不能选合格。')+blocked.join('。')+'。':'';
     const reason = fixedReason(cur);
     $('#mode').textContent = reason
       ? '金华组合版 · ' + reason
@@ -1197,7 +1210,7 @@ function library() {
  ${backupDue()?'<p class="notice">建议每周备份，换机或卸载前请先导出。</p>':''}
  <div class="actions">${btn('备份与恢复', 'backup()', 'tint', 'save')}${btn('最近删除 ('+deletedTrials.length+')','showTrash()')}</div>
  <small>${lastBackup?'上次确认备份 '+esc(lastBackup):'尚未确认备份'}</small>${btn('已核实备份文件','confirmBackup()')}`)}
- <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.2 · 离线版</p>`;
+ <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.3 · 离线版</p>`;
 }
 function backup() {
   pop(

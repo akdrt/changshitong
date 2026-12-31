@@ -256,8 +256,9 @@ function combineTrials(records){
       continue;
     }
     for(const [id,value] of entries){
-      if(value && ((key==='temp' && numeric(value)===null) ||
-         (key==='rh' && (numeric(value)===null || +value<0 || +value>100))))
+      const reading=numeric(value);
+      if(value && ((key==='temp' && reading===null) ||
+         (key==='rh' && (reading===null || reading<0 || reading>100))))
         throw Error('请核对分项温湿度');
       combined.projectConditions??={};
       combined.projectConditions[id]??={};

@@ -294,7 +294,7 @@ function extensionGroups(r, out) {
   const tri = (id, title, pos, hint) => add(id, title, '试验项目|A 相|B 相|C 相', pos, hint);
   const check = (id, title, pos) => add(id, title, '检查项目|结果|备注', pos);
   if (k === 'instrument') {
-    const points = id => many('#', Math.max(1, Math.min(300, Math.floor(+v['count_' + id]) || 10)));
+    const points = id => many('#', Math.max(1, Math.min(300, Math.floor(numeric(v['count_' + id])) || 10)));
     add('meterLog', '万用表主读数', '序号|采集时间|功能|读数|单位|显示值|状态', points('meterLog'),
         '保留主读数与单位，超量程不作零值处理。核对时间、量程及测点。');
     add('batteryLog', '电池电压与内阻', '序号|测量时间|模块地址|电压 (V)|内阻 (mΩ)|备注', points('batteryLog'),
@@ -771,7 +771,7 @@ function extensionGroups(r, out) {
         'cellDetail',
         '单体浮充及维护',
         '电池编号|浮充电压 (V)|内阻 (mΩ)|温度 (℃)|电解液密度 (g/cm³)|端子状态',
-        many('#', Math.max(1, Math.min(500, Math.floor(+v.cells) || 9))),
+        many('#', Math.max(1, Math.min(500, Math.floor(numeric(v.cells)) || 9))),
       );
     if (k === 'storage') {
       add(
@@ -811,7 +811,7 @@ function extensionGroups(r, out) {
     add('upsReserve', '后备供电记录', '时点|时间|电池组 (V)|负载 (kW)|已供电 (min)|状态', '开始|中间|结束');
   }
   if (k === 'pv' || k === 'combiner') {
-    const n = Math.max(1, Math.min(48, Math.floor(+v.branches) || 12));
+    const n = Math.max(1, Math.min(48, Math.floor(numeric(v.branches)) || 12));
     add(
       'stringTest',
       '组串巡检与绝缘',

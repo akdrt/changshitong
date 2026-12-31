@@ -688,7 +688,7 @@ function groups(r) {
       'battery',
       '单体电池检查',
       '电池编号|电压 (V)|内阻 (mΩ)|温度 (℃)',
-      range(Math.max(1, Math.min(500, Math.floor(+v.cells) || 9))).map((n) => '#' + n),
+      range(Math.max(1, Math.min(500, Math.floor(numeric(v.cells)) || 9))).map((n) => '#' + n),
     );
     grid('monitor', '电池组及监控', '检测位置|电压 (V)|电流 (A)|检查结果', [
       '电池组端',
@@ -863,7 +863,7 @@ function hasTestData(g,v) {
 }
 function hasTestReading(g,row,v) {
   return row.slice(1).some((key,j)=>{
-    if (key.startsWith('=') || !filled(v[key]) || v[key].trim()==='/') return false;
+    if (key.startsWith('=') || !recorded(v[key])) return false;
     if (g.id==='ir') return /^(body|base)[ABC]$/.test(key);
     if (g.id==='loop') return /^loop[ABC]$/.test(key);
     if (g.id==='dc') return key.startsWith('Rd_');

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.changshitong.fieldbook" android:versionName="3.0.2" android:versionCode="30002">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.changshitong.fieldbook" android:versionName="3.0.3" android:versionCode="30003">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
  <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="场试通" android:allowBackup="false" android:icon="@drawable/icon" android:usesCleartextTraffic="false">
   <provider android:name=".Photo" android:authorities="cn.changshitong.fieldbook.photo" android:exported="false" android:grantUriPermissions="true"/>

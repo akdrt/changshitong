@@ -1,5 +1,6 @@
 """Check the selector, export validation and persisted readings in the packaged UI."""
 import os
+import fitz
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -33,6 +34,43 @@ with sync_playwright() as p:
           const results=[!!validSet([cur.id],false),!!validSet([cur.id],true),!!validSet([second.id,cur.id],true)];
           db.records.pop();cur.v.verdict='待复核';goto(2);return results;
         }""") == [allowed]*3
+    # Imported records retain the signed source until the reviewer chooses a new verdict.
+    for kind, group, key, values in [
+        ('ct','freq','resultA',dict(testUA='22',resultA='不满足要求')),
+        ('cable','sheath','coverOkB',dict(coverUB='10',coverTB='1',coverOkB='未试验')),
+        ('vcb','break','break0_4',dict(break0_2='32',break0_3='1',break0_4='')),
+        ('moa','ir','bodyA',dict(nature='交接试验',moaPhases='A',system='１１０',megger='５０００',bodyA='２４９９')),
+    ]:
+        ev("""([type,group,fields])=>{
+            const r=fresh(type);r.on=[group];r.tools=[{tool:'模拟仪器',number:'T1',due:'2027-01-01'}];
+            Object.assign(r.v,{unit:'软件自测模拟样本 禁止签发',location:'模拟间隔',tester:'模拟试验',
+              date:'2026-04-20',system:'10',layout:'金华组合版',review:'模拟审核',reviewDate:'2026-04-21',
+              reviewReason:'模拟复核',verdict:'合格'},fields);
+            db.records.unshift(r);save();edit(r.id);goto(2);
+        }""",[kind,group,values])
+        control=page.locator('#stage [data-key="'+key+'"]')
+        assert control.input_value()==values[key]
+        if kind!='moa':
+            assert control.get_attribute('list')=='acResults'
+        ev('goto(3)')
+        assert ev("""()=>{
+            const verdict=$('#stage [data-key=verdict]');
+            const peer=structuredClone(cur);
+            peer.id=uid();peer.v.verdict='待复核';db.records.push(peer);
+            const ok=verdict.selectedOptions[0].textContent==='待重新确认' &&
+              verdict.querySelector('option[value=合格]').disabled && cur.v.verdict==='合格' &&
+              rawCSV([cur]).includes('待复核') && !validSet([cur.id],false) &&
+              !validSet([cur.id],true) && !validSet([peer.id,cur.id],true);
+            db.records.pop();return ok;
+        }"""), (kind,key)
+        page.locator('#stage [data-key=verdict]').select_option('待复核')
+        assert ev("cur.v.verdict==='待复核' && !!validSet([cur.id],true)")
+        if kind in ['ct','moa']:
+            with page.expect_download(timeout=30000) as download:
+                page.get_by_role('button',name='导出 PDF',exact=True).click()
+            with fitz.open(download.value.path(),filetype='pdf') as doc:
+                text=''.join(''.join(pg.get_text().split()) for pg in doc)
+                assert values[key] in text and '结论待复核' in text and '结论合格' not in text
     ev("""page();create('ct','ratio');Object.assign(cur.v,{count:'2',ratio2:'300/1',actual0_1:'300.257'});goto(1)""")
     page.locator('[data-key=count]').select_option('1')
     assert ev("""cur.v.count==='2' && $('[data-key=count]').value==='2' &&
