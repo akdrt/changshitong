@@ -33,9 +33,9 @@ function signatureChecks(v) {
 // as "击穿", or accept a failure simply because it also contains "合格".
 // “未放电” indicates a missing action. “未见放电” negates a defect.
 // Do not consume the start of a separate result such as “无异常，放电正常”.
-const defectTerm='(?:击穿|闪络|异常(?!放电)|放电(?!正常|合格|通过|成功|符合要求)|(?:绝缘)?损坏)';
-const negatedDefects=new RegExp('(?:无|未见|未发生|未出现|未(?!放电))'+
-  '(?:(?:局部|沿面|火花|电晕|异常)放电|'+defectTerm+')(?:(?:、|,|和|及|或)'+defectTerm+')*(?:现象)?','g');
+const defectTerm='(?:击穿|闪络|异常(?!放电)|放电(?!正常|合格|通过|成功|符合要求|声)|(?:绝缘)?损坏)';
+const negatedDefects=new RegExp('(?:无|不存在|未见(?:有|存在)?|未伴随|未发生|未出现|未(?!放电))'+
+  '(?:(?:局部|沿面|火花|电晕|异常)有?放电(?:声)?|放电声|'+defectTerm+')(?:(?:、|,|和|及|或)'+defectTerm+')*(?:现象)?','g');
 const testPrefix=/^(?:(?:交流|工频|直流)?耐压(?:试验)?|试验|\d+(?:\.\d+)?(?:kV|V|千伏|分钟|分|秒|min|s|h))+:?/i;
 function outcome(value) {
   const text=String(value||'').normalize('NFKC').replace(/\s/g,'').replace(/[。.、,]+$/,'');
@@ -43,7 +43,7 @@ function outcome(value) {
   // Check the entire result for residual defects before accepting any clause.
   const rest=text.replace(negatedDefects,'无缺陷');
   if(/不合格|未合格|未通过|不通过|不符合|未符合|不满足|未满足|不成功|未成功|不正常|击穿|闪络|失败|异常|损坏|不一致|拒动|误动|^否$|FAIL/i.test(rest) ||
-     /(?:局部|沿面|火花|电晕|发生|出现|未)放电/.test(rest))return 'fail';
+     /(?:(?:局部|沿面|火花|电晕)有?|发生|出现|存在|伴随|未)放电|放电声/.test(rest))return 'fail';
   if(/未试验|未进行|未做|未测(?:试|量)?$|未完成|待复核|待确认|待测|待试验|未检(?:查|验)?$|未验证|未执行|未开展|未判定|待定/.test(rest))return 'pending';
   const parts=rest.replace(/\(([^()]+)\)/g,',$1,').split(/[,、;。及和]+/);
   let confirmed=false;
@@ -393,9 +393,15 @@ function inspect(r) {
   }
   if (['ct','pt'].includes(k) && on('loss') && gb) {
     const oil = k==='ct' ? v.medium==='油浸式' : v.ptMedium==='电磁式（油浸）';
-    const band=[[35,35,2.5,3],[66,110,.8,2.5],[220,220,.6,2.5],[330,750,.5,null]]
-      .find(([lo,hi])=>rated>=lo && rated<=hi);
-    const max=oil && band?.[k==='ct'?2:3];
+    // Accept the nominal class and its equipment maximum, never the system
+    // voltage in place of a missing nameplate. No overall PT limit at 330+.
+    const band=[
+      [[35,40.5],2.5,3],
+      [[66,72.5,110,126],.8,2.5],
+      [[220,252],.6,2.5],
+      [[330,363,500,550,750,800],.5,null],
+    ].find(([ratings])=>ratings.includes(rated));
+    const max=oil && band?.[k==='ct'?1:2];
     const applies=max && n('lossTemp')===20 && n('lossVoltage')===10;
     const ref='GB 表10.0.4，油浸式'+(k==='ct'?'电流互感器绕组':'电压互感器整体');
     note(applies ? ref+'，额定 '+rated+' kV，20℃、10 kV 测量时 tanδ ≤'+max+'%。'
@@ -498,19 +504,34 @@ function inspect(r) {
     // Only evaluate recognized nameplate pairs. A plausible-looking ratio is not enough.
     const supported=['0.6/1','1.8/3','3.6/6','6/6','6/10','8.7/10','8.7/15','12/20','18/20','18/30',
       '21/35','26/35','36/66','64/110','127/220','190/330','290/500'];
-    // A higher rated cable can be installed on a 10 kV network.
-    // Retain the installation review and use the actual U0 only for comparison.
-    const higherRated=!gb && u===10 && U0===8.7 && U===15;
-    const match=rating && (U===u || higherRated) && supported.includes(U0+'/'+U);
-    if (rating && u && U!==u) issue('rating','电缆铭牌 U 为 '+U+' kV，系统为 '+u+' kV，请核实适用档位。');
+    const pair=U0+'/'+U;
+    const lv=u && u<=1;
+    const lvRating=lv && pair==='0.6/1';
+    // These are comparison cases, not approval of an insulation selection.
+    const higherRated=({6:'6/10',10:'8.7/15',20:'18/30'})[u]===pair;
+    const match=rating && (U===u || higherRated || lvRating) && supported.includes(pair);
+    if(higherRated)issue('rating',u+' kV 系统使用 '+pair+' kV 电缆，按铭牌 U₀ 对照，请复核接地方式和绝缘选型适用性。');
+    else if(rating && u && !match)issue('rating','电缆铭牌 U 为 '+U+' kV，系统为 '+u+' kV，请核实适用档位。');
+    if(lv && (on('main') || on('ac'))){
+      const msg='低压电缆请核对用途、试验依据和仪表条件，可使用“低压电缆”模板。'+
+        (!gb && lvRating?'DL 表42 提及 0.6/1 kV 电缆，主绝缘一般值的适用性须人工复核。':'');
+      note(msg);
+      issue('rating',msg);
+    }
     if (!gb && on('main')) {
-      if (u && u<=35) note('DL 表42 · 35 kV 及以下橡塑电缆，主绝缘一般不小于 1000 MΩ。');
+      const general=u>=3 && u<=35;
+      if(general)note('DL 表42 · 3～35 kV 橡塑电缆，主绝缘一般不小于 1000 MΩ。');
       else if (u>=66) note('DL 表43 · 66 kV 及以上挤包绝缘电缆需与上次比较，未套用 1000 MΩ。');
-      else note('请核对系统电压等级及绝缘类型，未匹配电缆主绝缘判据。');
+      else if(!lv)note('请核对系统电压等级及绝缘类型，未匹配电缆主绝缘判据。');
       for(const c of ABC)for(const prefix of ['pre','post']) {
         const key=prefix+c;
         if(!yes(key))continue;
-        if(u && u<=35)limit(key,c+'相 主绝缘 (MΩ)',1000,null,'DL 表42，一般值，'+voltageText(r));
+        if(general)limit(key,c+'相 主绝缘 (MΩ)',1000,null,'DL 表42，一般值，'+voltageText(r));
+        else if(lv){
+          const raw=meterReading(v[key]);
+          if(raw && raw.value<=0 && !raw.op.startsWith('>'))emit(key,c+'相 主绝缘阻值须为正数。','warn');
+          else emit(key,c+'相 低压电缆主绝缘请按现场适用依据人工复核。');
+        }
         else if(u>=66)emit(key,c+'相 主绝缘按 DL 表43 与上次比较，需确认挤包绝缘及变化情况。');
         else issue(key,c+'相 主绝缘请核对系统电压和适用表。');
       }
@@ -518,8 +539,8 @@ function inspect(r) {
     if(on('ac')) {
       // Compare recorded values only. Do not fill in any test settings.
       const low=U<=30 && U0<=18;
-      const pair=U0+'/'+U;
-      const multiple= !match ? [] : gb ?
+      const manualLV=lvRating && u<1;
+      const multiple= !match || manualLV ? [] : gb ?
         (low || ['21/35','26/35','36/66','64/110'].includes(pair) ? [2] :
           ({'127/220':[1.7,1.4],'190/330':[1.7,1.3],'290/500':[1.7,1.1]}[pair]||[])) :
         u<=35 ? [1.7] : v.insType!=='挤包橡塑' ? [] : [66,110].includes(u) ? [1.6] : [220,330,500].includes(u) ? [1.36] : [];
@@ -528,11 +549,11 @@ function inspect(r) {
       const values=multiple.map(m=>+trimNum(m*U0,8));
       if(!match)requireForPass('核对电缆铭牌 U₀/U 和系统电压的匹配关系');
       const rounded=[];
-      if(!vlf.length || ABC.some(c=>!vlf.includes(c) && yes('freq'+c)))note(values.length ? ref+' · 交流耐压记录对照 '+pair+' kV，'+multiple.join(' 或 ')+' 倍 U₀，'+duration.join(' 或 ')+' min，20～300 Hz。仅复核记录，具体方案需另行确认。'
+      if(!manualLV && (!vlf.length || ABC.some(c=>!vlf.includes(c) && yes('freq'+c))))note(values.length ? ref+' · 交流耐压记录对照 '+pair+' kV，'+multiple.join(' 或 ')+' 倍 U₀，'+duration.join(' 或 ')+' min，20～300 Hz。仅复核记录，具体方案需另行确认。'
         : '核实电缆 U₀/U 与系统电压。66 kV 及以上预试须确认挤包橡塑结构。未匹配时请人工复核。');
       for (const c of ABC) {
         if(!['volt','time','freq'].some(p=>yes(p+c)))continue;
-        if(vlf.includes(c))continue;
+        if(vlf.includes(c) || manualLV)continue;
         if(!values.length){issue('volt'+c,c+'相 交流耐压未匹配 U₀/U、系统等级及标准条款。');continue;}
         for (const [p,name,allowed,unit] of [['volt','电压',values,'kV'],['time','时间',duration,'min']]){
           if (yes(p+c)) specify(p+c,allowed.join(' 或 ')+' '+unit);

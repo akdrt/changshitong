@@ -19,7 +19,11 @@ function run(){
   assert.equal(precise.byKey.voltC.level,'ok');
   assert.equal(precise.byKey.freqB.level,'warn');
   v.nature='交接试验';
-  assert(!inspect(cable).requirements.voltA);
+  const gb=inspect(cable);
+  assert.equal(gb.requirements.voltA[0],'17.4 kV');
+  assert.equal(gb.byKey.rating.level,'review');
+  assert.equal(gb.byKey.voltA.level,'review');
+  assert.equal(gb.byKey.freqB.level,'warn');
   v.nature='预防性试验';
   v.freqA='0.1';
   const vlf=inspect(cable);

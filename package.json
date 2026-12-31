@@ -1,1 +1,1 @@
-{"name":"fieldtest-offline","version":"3.0.5","private":true,"dependencies":{"@tesseract.js-data/chi_sim":"1.0.0","@tesseract.js-data/eng":"1.0.0","pdf-lib":"1.17.1","tesseract.js":"5.1.1","tesseract.js-core":"5.1.1"}}
+{"name":"fieldtest-offline","version":"3.0.6","private":true,"dependencies":{"@tesseract.js-data/chi_sim":"1.0.0","@tesseract.js-data/eng":"1.0.0","pdf-lib":"1.17.1","tesseract.js":"5.1.1","tesseract.js-core":"5.1.1"}}

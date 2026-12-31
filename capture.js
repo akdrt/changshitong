@@ -56,18 +56,28 @@ function defaultColumn(group,row,v) {
   if(group.id==='withstand')return cols.find(i=>group.heads[i].startsWith('试前'))||cols[0];
   return cols.find(i=>/^实测/.test(group.heads[i])) || cols.find(i=>!filled(v[row[i]])) || cols[0];
 }
+function photoText(value) {
+  return numberText(value).replace(/／/g,'/');
+}
+function photoReading(value,ir) {
+  return value.length<=80 && (/^(?:[<>]=?|[+-])?\d+(?:\.\d+)?$/.test(value) || (ir && meterSymbol(value)));
+}
 function captureRow(groupIndex, rowIndex, continuation=null) {
   const target=cur, group=active(target)[groupIndex], row=group.rows[rowIndex];
-  const cols=group.heads.map((_,i)=>i).filter(i=>numericTarget(group,row,i));
-  if(!cols.length)return;
-  const first=continuation?.col ?? defaultColumn(group,row,target.v);
+  const eligible=(r,j)=>numericTarget(group,r,j) && !excludedPhase(group,r,j);
+  const cols=group.heads.map((_,i)=>i).filter(j=>eligible(row,j));
+  if(!cols.length)return toast('本行没有本次试验的拍照测点，请核对相别。');
+  const preferred=continuation?.col ?? defaultColumn(group,row,target.v);
+  // If A is absent, start on the first selected phase in the same test period.
+  const first=cols.includes(preferred) ? preferred :
+    cols.find(j=>group.heads[j].slice(1)===group.heads[preferred]?.slice(1)) ?? cols[0];
   const start=cols.map(i=>`<option value="${i}">${esc(group.heads[i])}</option>`).join('');
   pop('核对测点读数', `
     <div class="captureMode"><button id="singlePhoto">仪器单值</button><button id="sheetPhoto">手抄记录</button></div>
     <strong>${esc(group.title)} · ${esc(row[0])}</strong>
     <div class="actions mt">${btn('拍照', '', 'tint', 'camera')}${btn('相册', '', 'tint')}</div>
     <p id="modeHelp"></p>
-    <div id="photoArea" hidden><canvas></canvas><div class="actions">${btn('识别选区', '', 'tint')}${btn('恢复整图', '')}</div></div>
+    <div id="photoArea" hidden><canvas></canvas><div class="actions">${btn('识别选区', '', 'tint')}<button type="button" id="zoomPhoto" disabled>放大选区</button>${btn('恢复整图', '')}</div></div>
     <p id="readStatus" role="status"></p>
     <label><span id="candidateLabel"></span><textarea rows="1" id="sourceText" maxlength="500"></textarea></label>
     <div class="photoPrefs"><label>填写栏<select id="photoCol">${start}</select></label>
@@ -79,7 +89,7 @@ function captureRow(groupIndex, rowIndex, continuation=null) {
     <div class="spread modalfoot">${btn('取消', 'modal.close()')}${btn('确认填入', '', 'primary')}</div>`, 'capturePanel');
   const status=$('#readStatus'),source=$('#sourceText'),area=$('#photoArea');
   const pick=$('#photoCol'), direction=$('#photoDir'), preview=$('#pendingReadings');
-  const [camera,album,scan,reset,distribute,apply]=all('#modal .actions button, #modal .primary');
+  const [camera,album,scan,zoom,reset,distribute,apply]=all('#modal .actions button, #modal .primary');
   const nextPhoto=$('#nextPhoto');
   const alive=()=>modal.open && status.isConnected && cur===target;
   const say=text=>{status.textContent=text;};
@@ -105,11 +115,12 @@ function captureRow(groupIndex, rowIndex, continuation=null) {
   }
   function targets(sequence=false){
     const j=Number(pick.value);
+    if(!cols.includes(j))return [];
     if(!paper && !sequence)return [[row,j]];
     const phase=direction.value==='phase';
     if(phase && !/^[ABC]相/.test(group.heads[j]))return [];
     return direction.value==='col' ?
-      group.rows.slice(rowIndex).filter(r=>numericTarget(group,r,j)).map(r=>[r,j]) :
+      group.rows.slice(rowIndex).filter(r=>eligible(r,j)).map(r=>[r,j]) :
       cols.filter(c=>c>=j && (!phase || group.heads[j].slice(1)===group.heads[c].slice(1))).map(c=>[row,c]);
   }
   function resetCount(){
@@ -161,13 +172,14 @@ function captureRow(groupIndex, rowIndex, continuation=null) {
     if(!fields.length)return say('请先选择试前或试后的起始相。');
     if(!Number.isInteger(size)||size<1||size>Math.min(60,fields.length))
       return say('当前方向可填 1 至 '+Math.min(60,fields.length)+' 格，请核对原表。');
-    const values=manual?Array(size).fill(''):source.value.trim().split(/[ \t]+/);
+    const values=manual?Array(size).fill(''):source.value.trim().split(/[ \t　]+/).map(photoText);
     if(values.length!==size)return say(paper?'识别到 '+values.length+' 个值，原表 '+size+' 格。请核对空格，或逐格填。':'仪器单值只接受一个数，请重新框选主读数。');
-    if(!manual && values.some(v=>v.length>80 || !(paper && (v==='/' || v==='?')) && !/^[<>+-]?\d+(?:\.\d+)?$/.test(v)))
+    if(!manual && values.some((v,i)=>!(paper && (v==='/' || v==='?')) &&
+      !photoReading(v,isIRCell(group,...fields[i]))))
       return say('请核对符号和小数点，读数中不要包含单位。');
     changes=values.map((v,i)=>{
       const [r,c]=fields[i];
-      return {key:r[c],label:r[0]+' · '+group.heads[c],v:v==='/'?'':v};
+      return {key:r[c],ir:isIRCell(group,r,c),label:r[0]+' · '+group.heads[c],v:v==='/'?'':v};
     });
     if(crop){
       const proof=$('#proofPhoto canvas');
@@ -176,7 +188,7 @@ function captureRow(groupIndex, rowIndex, continuation=null) {
       proof.getContext('2d').drawImage(crop,0,0,proof.width,proof.height);
       area.hidden=true; $('#proofPhoto').hidden=false;
     }
-    preview.innerHTML=changes.map(({key,label,v},i)=>`<label>${paper?(i+1)+'. ':''}${esc(label)}${v==='?'?'<small class="warn">未识别，补填或输入 / 跳过</small>':''}${filled(target.v[key])?'<small>原值 '+esc(target.v[key])+'</small>':''}<input value="${esc(v)}" maxlength="80" placeholder="${paper?'跳过':'必填'}" aria-label="${esc(label)}"></label>`).join('')+
+    preview.innerHTML=changes.map(({key,label,v,ir},i)=>`<label>${paper?(i+1)+'. ':''}${esc(label)}${v==='?'?'<small class="warn">未识别，请补填 <button type="button" class="skipPhotoCell">/ 跳过</button></small>':''}${filled(target.v[key])?'<small>原值 '+esc(target.v[key])+'</small>':''}<input ${ir?'list="meterSymbols"':'inputmode="decimal"'} value="${esc(v)}" maxlength="80" placeholder="${paper?'跳过':'必填'}" aria-label="${esc(label)}"></label>`).join('')+
       (!paper && crop ? '<label class="mt">看原图复输一次<input id="photoRepeat" inputmode="decimal" autocomplete="off" maxlength="80" placeholder="按原图保留小数位"></label><small id="repeatResult" aria-live="polite"></small>' : '')+
       '<label class="chooser"><input id="photoChecked" type="checkbox">已对照照片核对测点、正负号、小数点和单位</label>';
     if(paper && cells?.length===size){
@@ -184,6 +196,13 @@ function captureRow(groupIndex, rowIndex, continuation=null) {
         cells[i].className='paperCell';
         label.append(cells[i]);
       });
+    }
+    for(const button of preview.querySelectorAll('.skipPhotoCell')){
+      button.onclick=()=>{
+        const input=button.closest('label').querySelector('input');
+        input.value='/';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      };
     }
     const checked=$('#photoChecked');
     const next=!paper && crop && targets(true).slice(1).find(([r,c])=>
@@ -198,7 +217,8 @@ function captureRow(groupIndex, rowIndex, continuation=null) {
     const repeat=$('#photoRepeat'), reading=preview.querySelector('input');
     function syncCheck() {
       if (repeat) {
-        const same=!!reading.value.trim() && reading.value.trim()===repeat.value.trim();
+        repeat.inputMode=meterSymbol(reading.value)?'text':'decimal';
+        const same=!!reading.value.trim() && photoText(reading.value)===photoText(repeat.value);
         checked.disabled=!same;
         if(!same) checked.checked=false;
         const feedback=$('#repeatResult');
@@ -230,10 +250,15 @@ function captureRow(groupIndex, rowIndex, continuation=null) {
     if(!alive()||apply.disabled||!$('#photoChecked')?.checked)return;
     const inputs=all('#pendingReadings input:not([type=checkbox]):not(#photoRepeat)');
     const repeat=$('#photoRepeat');
-    if(!paper && crop && (!repeat || repeat.value.trim()!==inputs[0].value.trim()))
+    if(!paper && crop && (!repeat || photoText(repeat.value)!==photoText(inputs[0].value)))
       return say('请对照原图重新复输。');
-    const pairs=changes.map(({key},i)=>[key,inputs[i].value.trim()]).filter(([,v])=>!paper || (v && v!=='/'));
-    if(pairs.some(([,v])=>!/^[-+<>]?\d+(?:\.\d+)?$/.test(v)))return say('请检查下方数字，不能留空或包含单位。');
+    const pairs=[];
+    for(const [i,{key,ir,v}] of changes.entries()){
+      const value=photoText(inputs[i].value);
+      if(paper && (value==='/' || (!value && v!=='?')))continue;
+      if(!photoReading(value,ir))return say('请检查下方读数。仅绝缘电阻允许 ∞、OL 或超量程。');
+      pairs.push([key,value]);
+    }
     const edits=pairs.filter(([key,v])=>v!==target.v[key]);
     if(!edits.length)return say('读数未发生变化。');
     if(edits.some(([key])=>filled(target.v[key])) && !confirm('将覆盖已有读数，确认已核对原始记录？'))return;
@@ -298,48 +323,61 @@ function captureRow(groupIndex, rowIndex, continuation=null) {
         $('#directionLabel').hidden=false;
         $('.photoPrefs').classList.remove('one');
         source.value = '';
-        let start, rect;
+        let start, rect, view;
         const point = (e) => {
           const b = canvas.getBoundingClientRect();
           return [[e.clientX - b.left,b.width,canvas.width],[e.clientY - b.top,b.height,canvas.height]]
             .map(([v, size, max]) => Math.round(max * Math.min(1, Math.max(0, v / size))));
         };
+        // Keep each view at source resolution. Never scan the darkened overlay.
+        function showView(image) {
+          clearPlan(); cells=null; view=crop=image; source.value=''; start=rect=null;
+          zoom.disabled=true;
+          canvas.width=view.width;canvas.height=view.height;
+          canvas.style.width='min(100%, '+(38*view.width/view.height)+'vh)';
+          ctx.drawImage(view,0,0);
+        }
         reset.onclick = () => {
-          clearPlan(); cells=null; crop=original; source.value=''; start = rect = null;
-          ctx.drawImage(original, 0, 0);
-          say(paper?'框选一行数字，或直接对照照片填。':'请只框选一个读数。');
+          showView(original);
+          say(paper?'先粗框目标行，放大后再精框四边。':'请只框选一个读数。');
+        };
+        zoom.onclick=()=>{
+          if(!rect || zoom.disabled)return;
+          showView(crop);
+          say(paper?'请精框一行，保留四边。':'请精框一个读数。');
         };
         reset.onclick();
         canvas.onpointerdown = (e) => {
           if (!e.isPrimary) return;
-          clearPlan(); cells=null; crop=original; source.value=''; rect=null; ctx.drawImage(original,0,0); canvas.setPointerCapture(e.pointerId);
+          clearPlan(); cells=null; crop=view; source.value=''; rect=null; zoom.disabled=true;
+          ctx.drawImage(view,0,0); canvas.setPointerCapture(e.pointerId);
           start = point(e);
         };
         canvas.onpointermove = (e) => {
           if (!start || !e.isPrimary) return;
           const [x,y] = point(e), [a,b] = start;
           rect = [Math.min(a,x),Math.min(b,y),Math.abs(a-x),Math.abs(b-y)];
-          ctx.drawImage(original, 0, 0);
+          ctx.drawImage(view, 0, 0);
           ctx.fillStyle = 'rgba(18,40,68,.55)';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
-          if (rect[2] && rect[3]) ctx.drawImage(original, ...rect, ...rect);
+          if (rect[2] && rect[3]) ctx.drawImage(view, ...rect, ...rect);
         };
-        canvas.onpointerup = canvas.onpointercancel = () => {
+        canvas.onpointercancel=()=>showView(view);
+        canvas.onpointerup = e => {
+          if(!start || !e.isPrimary)return;
           start=null;
           if(rect && rect[2] && rect[3]){
             crop=document.createElement('canvas');
             crop.width=rect[2];crop.height=rect[3];
-            crop.getContext('2d').drawImage(original,...rect,0,0,crop.width,crop.height);
+            crop.getContext('2d').drawImage(view,...rect,0,0,crop.width,crop.height);
+            zoom.disabled=crop.width<10 || crop.height<8;
+            say(zoom.disabled?'选区太小，请重新框选。':'');
           }
         };
         scan.onclick = async () => {
-          const [x,y,w,h] = rect || [0,0,canvas.width,canvas.height];
-          if (w < 10 || h < 8) return say('选区太小，请重新框选。');
-          const clip = document.createElement('canvas');
-          clip.width = w;
-          clip.height = h;
-          clip.getContext('2d').drawImage(original, x,y,w,h,0,0,w,h);
-          clearPlan(); cells=null; crop=clip; const job=revision; source.value=''; say('正在离线识别…');
+          if(start || (rect && (rect[2]<10 || rect[3]<8)))return say('选区太小，请重新框选。');
+          const clip=crop;
+          clearPlan(); cells=null; const job=revision; source.value=''; say('正在离线识别…');
           scan.disabled = true;
           try {
             await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));

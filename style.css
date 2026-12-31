@@ -946,6 +946,7 @@ hr {
 }
 .capturePanel .actions { flex-wrap: wrap; gap: 4px; }
 .capturePanel .actions button { padding: 8px 12px; }
+#photoArea .actions button { flex: 1; padding-inline: 3px; white-space: nowrap; }
 .capturePanel .fields label.selected { color: var(--blue); font-weight: 600; }
 .capturePanel .fields label.selected input { border-color: var(--blue); }
 .capturePanel button:disabled { opacity: .55; }
@@ -1048,6 +1049,7 @@ hr {
 #pendingReadings label:not(.chooser) { display:grid; align-items:center; grid-template-columns:1fr 34%; padding:5px 0; border-bottom:1px solid var(--line); }
 #pendingReadings input:not([type=checkbox]) { grid-column:2; grid-row:1 / span 2; margin:0; text-align:right; font-weight:600; }
 #pendingReadings small { grid-column:1; }
+.skipPhotoCell { color:var(--blue); padding:4px 8px; font-size:14px; }
 #undoRead[hidden] { display:none; }
 #undoRead { min-width:54px; padding:6px; }
 #proofPhoto { position:sticky; top:46px; background:white; padding:6px 0; z-index:2; border-bottom:1px solid var(--line); }

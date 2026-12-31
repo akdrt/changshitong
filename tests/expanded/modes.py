@@ -28,7 +28,11 @@ with sync_playwright() as p:
  enter('1100 1200');click('核对单值')
  assert not ev("!!$('#photoChecked')")
  enter('OL');click('核对单值')
+ assert ev("!!$('#photoChecked') && !$('#photoChecked').checked && !cur.v.w0A0")
+ page.locator('#photoCol').select_option(label='频率 (Hz)')
+ enter('OL');click('核对单值')
  assert not ev("!!$('#photoChecked')")
+ page.locator('#photoCol').select_option(label='A相前 (MΩ)')
  enter('1500');click('核对单值');check();click('确认填入')
  assert values()==['1500',None,None]
  click('拍照');click('手抄记录')

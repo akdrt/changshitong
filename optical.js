@@ -226,6 +226,43 @@ function decodeNumericMask(image, minimum=.91) {
   return /^[+<>-]?\d+(?:\.\d+)?(?: [+<>-]?\d+(?:\.\d+)?)*$/.test(line)?line:'';
 }
 
+// Estimate paper brightness in small tiles from the lighter pixels, then
+// interpolate between tile centres. Ignore transparent padding after deskew.
+function paperMask(ctx,w,h) {
+  const pixels=ctx.getImageData(0,0,w,h).data;
+  const gray=new Uint8Array(w*h), dark=new Uint8Array(w*h);
+  const nx=Math.max(1,Math.round(w/56)),ny=Math.max(1,Math.round(h/56));
+  const paper=new Uint8Array(nx*ny),hist=new Uint32Array(256);
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    hist.fill(0);
+    let n=0;
+    for(let y=Math.floor(j*h/ny);y<Math.floor((j+1)*h/ny);y++)
+      for(let x=Math.floor(i*w/nx);x<Math.floor((i+1)*w/nx);x++){
+        const k=y*w+x, p=k*4;
+        if(pixels[p+3]<250)continue;
+        gray[k]=(pixels[p]+pixels[p+1]+pixels[p+2])/3;
+        hist[gray[k]]++;n++;
+      }
+    let level=255, remaining=n*.2;
+    while(level && remaining>hist[level])remaining-=hist[level--];
+    paper[j*nx+i]=n?level:0;
+  }
+  for(let y=0;y<h;y++){
+    const v=Math.max(0,(y+.5)*ny/h-.5),j=Math.floor(v),dy=v-j;
+    const top=j*nx,bottom=Math.min(j+1,ny-1)*nx;
+    for(let x=0;x<w;x++){
+      const k=y*w+x;
+      if(pixels[k*4+3]<250)continue;
+      const u=Math.max(0,(x+.5)*nx/w-.5),i=Math.floor(u),dx=u-i,r=Math.min(i+1,nx-1);
+      const a=paper[top+i]*(1-dx)+paper[top+r]*dx;
+      const b=paper[bottom+i]*(1-dx)+paper[bottom+r]*dx;
+      const light=a*(1-dy)+b*dy;
+      dark[k]=light-gray[k]>Math.max(18,light*.2);
+    }
+  }
+  return dark;
+}
+
 // Find the two long rules of a cropped row. Deskew before looking for
 // dividers, so a missing reading never shortens the list of cells.
 function readRuledRow(pic, count) {
@@ -237,9 +274,7 @@ function readRuledRow(pic, count) {
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.fillStyle='white';ctx.fillRect(0,0,w,h);
   ctx.drawImage(pic,0,0,w,h);
-  const pixels=ctx.getImageData(0,0,w,h).data;
-  const dark=new Uint8Array(w*h);
-  for(let i=0;i<dark.length;i++)dark[i]=pixels[4*i+1]<200;
+  const dark=paperMask(ctx,w,h);
   let best=0,slope=0;
   const bins=new Uint16Array(h);
   const step=Math.max(1,Math.floor(w/450));
@@ -255,30 +290,47 @@ function readRuledRow(pic, count) {
     const peak=Math.max(...bins)*step;
     if(peak>best){best=peak;slope=offset/w;}
   }
-  if(best<w*.68)return null;
+  if(best<w*.5)return null;
   const error={error:'表格线不完整。请框选一整行并保留四边，或对照原图逐格填。'};
-  ctx.fillRect(0,0,w,h);
-  ctx.translate(w/2,h/2);ctx.rotate(-Math.atan(slope));
+  // Keep the rotated corners, even for tightly cropped phone photos.
+  const width=canvas.width=w+2*Math.ceil(h*Math.abs(slope)/2);
+  const height=canvas.height=h+2*Math.ceil(w*Math.abs(slope)/2);
+  ctx.translate(width/2,height/2);ctx.rotate(-Math.atan(slope));
   ctx.drawImage(pic,-w/2,-h/2,w,h);
-  const gray=ctx.getImageData(0,0,w,h).data;
+  const mask=paperMask(ctx,width,height);
   function rules(length, span, index, vertical=false){
     const lines=[];
     for(let i=0;i<length;i++){
       let n=0;
-      for(let j=0;j<span;j++)if(gray[4*index(i,j)+1]<205)n++;
-      if(n<span*.74 || (vertical && ![1,span-2].every(j=>[-1,0,1].some(d=>gray[4*index(i,j+d)+1]<205))))continue;
-      const last=lines[lines.length-1];
+      for(let j=0;j<span;j++)n+=mask[index(i,j)];
+      if(n<(vertical?span*.74:w*.5))continue;
+      if(vertical && ![1,span-2].every(j=>[-1,0,1].some(d=>mask[index(i,j+d)])))continue;
+      const last=lines.at(-1);
       if(last && i-last.end<=2)last.end=i;
       else lines.push({start:i,end:i});
     }
     return lines;
   }
-  const bands=rules(h,w,(y,x)=>y*w+x);
+  const bands=rules(height,width,(y,x)=>y*width+x);
   if(bands.length!==2)return error;
   const top=bands[0].end+1,bottom=bands[1].start;
   if(bottom-top<18 || bottom-top<h*.3)return error;
-  const lines=rules(w,bottom-top,(x,y)=>(top+y)*w+x,true);
-  if(lines.length<2 || lines[0].start>w*.13 || lines[lines.length-1].end<w*.87)return error;
+  const lines=rules(width,bottom-top,(x,y)=>(top+y)*width+x,true);
+  if(lines.length<2)return error;
+  // Validate the actual frame, not its distance from the photo edges.
+  // Reject a missing outside divider or a crop spanning several rows.
+  const left=lines[0].start,right=lines.at(-1).end;
+  for(const band of bands){
+    let across=0,overhang=0;
+    for(let x=0;x<width;x++){
+      let y=band.start;
+      while(y<=band.end && !mask[y*width+x])y++;
+      if(y>band.end)continue;
+      if(x>=left && x<=right)across++;
+      else if(x<left-3 || x>right+3)overhang++;
+    }
+    if(across<(right-left)*.9 || overhang>(right-left)*.04)return error;
+  }
   if(lines.length!==count+1)return {error:'检测到 '+(lines.length-1)+' 格，与填写格数不符。请核对原表格数和选区。'};
   const cells=[];
   // A whole-line reading may corroborate a cell, never place it.
@@ -291,10 +343,9 @@ function readRuledRow(pic, count) {
     cells.push(cell);
     cell.width=lines[i+1].start-x-2;cell.height=bottom-y-2;
     c.drawImage(canvas,x,y,cell.width,cell.height,0,0,cell.width,cell.height);
-    const data=c.getImageData(0,0,cell.width,cell.height).data;
     let ink=0;
     for(let j=2;j<cell.height-2;j++)for(let k=2;k<cell.width-2;k++)
-      if(data[(j*cell.width+k)*4+1]<185)ink++;
+      ink+=mask[(y+j)*width+x+k];
     if(!ink){values.push('/');continue;}
     const v=decodeNumericMask(digitMask(cell,{},.48,true),.995);
     const matches=v && !v.includes(' ') &&
