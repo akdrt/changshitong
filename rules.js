@@ -43,7 +43,7 @@ function inspect(r) {
       key.startsWith('core')?'接地电流 ':key.startsWith('absorb')?'R60 ':
       key.startsWith('x_oilGas')?'乙炔 ':key.startsWith('x_acbR')?'接触电阻 ':'';
     const product=ref.includes('同时核实产品条件') ? (u===750?' 且符合产品条件':' 或按产品条件') : '';
-    if (!/^w\d+[ABC][01]$/.test(key) || n('megger')===2500)
+    if (!/^w\d+[ABC][01]$/.test(key) || numeric(conditionValue(r,'w',meterKey(r,'w',key)))===2500)
       specify(key,quantity+prefix+bound+(unit==='%'?'%':unit?' '+unit:'')+product);
     const raw = v[key].trim().replace(/＞/g, '>').replace(/＜/g, '<').replace(/≥/g, '>=').replace(/≤/g, '<=');
     const match = raw.match(/^(>=|<=|<|>)?\s*([+-]?(?:\d+\.?\d*|\.\d+))$/);
@@ -96,6 +96,11 @@ function inspect(r) {
             '相' +
             (key.endsWith('0') ? '试前' : '试后') +
             ' MΩ';
+          const meter=conditionValue(r,'w',meterKey(r,'w',key));
+          if(filled(meter) && numeric(meter)!==2500){
+            emit(key,name+'，兆欧表 '+meter+' V，不套用 2500 V 条件下的限值。');
+            continue;
+          }
           if (gb || cast || sf || (ct && v.medium==='油浸式'))
             limit(
               key,
@@ -108,12 +113,13 @@ function inspect(r) {
           else emit(key, name + '，需核实绝缘结构及相应条款');
         }
     }
-    if (n('megger') !== 2500) emit('megger', '核实兆欧表电压及适用条件，以上互感器参考值对应 2500 V。');
+    if (!filled(conditionValue(r,'w','megger'))) emit('megger', '核实兆欧表电压及适用条件，以上互感器参考值对应 2500 V。');
   }
   if (on('dc')) {
-    const compareDC = useReference(v, gb ? 'factory' : 'previous');
+    const baseline=rows.find(g=>g.id==='dc').rows.some(row=>yes(row[2]));
+    const compareDC = gb ? useReference(v,'factory') : baseline && useReference(v,'previous');
     const src = gb ? 'GB 8.0.4' : { 干式: 'DL 表6', 油浸式: 'DL 表5', 'SF₆': 'DL 表7' }[v.cooltype];
-    for (const p of parts(v))
+    for (const p of parts(v,true))
       for (const tap of p.taps) {
         const id = 'd_' + p.i + '_' + p.code + '_' + encodeURIComponent(tap) + '_',
           name = p.label + ' ' + tap,
@@ -325,13 +331,25 @@ function inspect(r) {
       if(yes(key))limit(key,'本体油乙炔 (μL/L)',0,max,'DL 表5 注意值，'+voltageText(r));
     }
   }
+  const vlf=k==='cable' && on('ac') ? ABC.filter(c=>n('freq'+c)===0.1) : [];
+  if(vlf.length){
+    note('0.1 Hz 超低频耐压需另核专项依据，不适用 20～300 Hz 对照值。');
+    if(!yes('basis'))requireForPass('补充超低频耐压试验依据');
+    for(const c of vlf){
+      issue('freq'+c,c+'相 0.1 Hz 超低频耐压，请按专项依据复核方法、电压、时间和结果。');
+      if(!(n('volt'+c)>0 && n('time'+c)>0 && yes('result'+c)))requireForPass('补全超低频耐压电压、时间及结果');
+    }
+  }
   if(k==='cable' && ['橡塑','挤包橡塑'].includes(v.insType)) {
     const rating=String(v.rating||'').normalize('NFKC').replace(/\s/g,'').replace(/kV$/i,'').match(/^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/);
     const U0=Number(rating?.[1]), U=Number(rating?.[2]);
     // Only evaluate recognized nameplate pairs. A plausible-looking ratio is not enough.
     const supported=['0.6/1','1.8/3','3.6/6','6/6','6/10','8.7/10','8.7/15','12/20','18/20','18/30',
       '21/35','26/35','36/66','64/110','127/220','190/330','290/500'];
-    const match=rating && U===u && supported.includes(U0+'/'+U);
+    // A higher rated cable can be installed on a 10 kV network.
+    // Retain the installation review and use the actual U0 only for comparison.
+    const higherRated=!gb && u===10 && U0===8.7 && U===15;
+    const match=rating && (U===u || higherRated) && supported.includes(U0+'/'+U);
     if (rating && u && U!==u) issue('rating','电缆铭牌 U 为 '+U+' kV，系统为 '+u+' kV，请核实适用档位。');
     if (!gb && on('main')) {
       if (u && u<=35) note('DL 表42 · 35 kV 及以下橡塑电缆，主绝缘一般不小于 1000 MΩ。');
@@ -356,10 +374,12 @@ function inspect(r) {
       const duration=gb && low?[15,60]:[60];
       const ref=gb?'GB 表17.0.5':u<=35?'DL 表42':'DL 表43';
       const values=multiple.map(m=>+trimNum(m*U0,8));
-      note(values.length ? ref+' · 交流耐压记录对照 '+pair+' kV，'+multiple.join(' 或 ')+' 倍 U₀，'+duration.join(' 或 ')+' min，20～300 Hz。仅复核记录，具体方案需另行确认。'
+      const rounded=[];
+      if(!vlf.length || ABC.some(c=>!vlf.includes(c) && yes('freq'+c)))note(values.length ? ref+' · 交流耐压记录对照 '+pair+' kV，'+multiple.join(' 或 ')+' 倍 U₀，'+duration.join(' 或 ')+' min，20～300 Hz。仅复核记录，具体方案需另行确认。'
         : '核实电缆 U₀/U 与系统电压。66 kV 及以上预试须确认挤包橡塑结构。未匹配时请人工复核。');
       for (const c of ABC) {
         if(!['volt','time','freq'].some(p=>yes(p+c)))continue;
+        if(vlf.includes(c))continue;
         if(!values.length){issue('volt'+c,c+'相 交流耐压未匹配 U₀/U、系统等级及标准条款。');continue;}
         for (const [p,name,allowed,unit] of [['volt','电压',values,'kV'],['time','时间',duration,'min']]){
           if (yes(p+c)) specify(p+c,allowed.join(' 或 ')+' '+unit);
@@ -367,11 +387,14 @@ function inspect(r) {
           const same=val!==null && allowed.some(a=>Math.abs(a-val)<1e-8);
           const message=c+'相 '+name+' '+(v[p+c]||'未填')+'，表列 '+allowed.join(' 或 ')+' '+unit+' · '+ref;
           if(same)emit(p+c,message,'ok');
+          else if(p==='volt' && !gb && u===10 && U0===8.7 && allowed[0]===14.79 && v[p+c].trim()==='14.8')
+            rounded.push(c);
           else issue(p+c,message+'，核对试验方案。');
         }
         if(yes('freq'+c))limit('freq'+c,c+'相 频率 (Hz)',20,300,ref);
         else issue('freq'+c,c+'相 未记录频率，请核对 '+ref+' 的适用范围。');
       }
+      if(rounded.length)issue('volt'+rounded[0],rounded.join('、')+'相记录 14.8 kV，与表列 14.79 kV 保留一位小数一致，需核实仪表分辨率。');
     }
   }
   for (const c of ABC) {
@@ -382,8 +405,10 @@ function inspect(r) {
         if (u > 0) check('body', '本体 (MΩ)', u < 1 ? 2 : u <= 35 ? 1000 : 2500, null, 'GB 20.0.3，'+voltageText(r));
         else if (yes('body' + c)) issue('body'+c, c+'相 缺少系统电压，无法选择本体绝缘下限');
         check('base', '基座 (MΩ)', 5, null, 'GB 20.0.3');
-      } else if (yes('body' + c) || yes('base' + c))
-        emit('body' + c, c + '相 本体及底座绝缘需核对现场规定，DL 表51 未统一给出下限');
+      } else {
+        if(yes('body'+c) && !(n('irMin'+c)>0))emit('body'+c,c+'相 本体绝缘请核对厂家下限和现场规定');
+        if(yes('base'+c))emit('base'+c,c+'相 基座绝缘请核对现场规定');
+      }
     }
     if (on('hv')) {
       const m = n('u1' + c),
@@ -468,7 +493,7 @@ function inspect(r) {
           check(key, '护层 (MΩ/km)', 0.5, null, gb ? 'GB 17.0.3' : 'DL 表42');
     }
   }
-  if (on('ir') && gb && u > 0 && n('megger') !== (u < 1 ? 500 : u <= 35 ? 2500 : 5000))
+  if (on('ir') && gb && u > 0 && numeric(conditionValue(r,'ir','megger')) !== (u < 1 ? 500 : u <= 35 ? 2500 : 5000))
     emit('megger', '核对兆欧表电压，GB 20.0.3 对应 ' + (u < 1 ? 500 : u <= 35 ? 2500 : 5000) + ' V');
   if (k==='moa' && on('sectionU')) {
     const applicable=gb?v.moatype==='无串联间隙':['无串联间隙','线路带串联间隙'].includes(v.moatype);
@@ -595,21 +620,25 @@ function inspect(r) {
         issue(keys[2],label + ' 计算电容变化率需要同一单元的正初值和正实测值。');
     }
   }
-  let hasSymbols=false;
+  const missingRanges=new Set();
   for (const g of rows) for (const row of g.rows) {
     row.forEach((key,i)=>{
       if (!isIRCell(g,row,i) || !meterSymbol(v[key])) return;
-      hasSymbols=true;
+      const range=meterKey(r,g.id,key,true);
+      if(!(numeric(conditionValue(r,g.id,range))>0))missingRanges.add(range);
       emit(key,row[0]+' · '+g.heads[i]+' 原示值 '+v[key]+'，请核对接线、量程和仪表说明。不能作为精确阻值。');
     });
   }
-  if (hasSymbols && !(n('irRange')>0)) {
-    const msg='请在设备铭牌补录绝缘电阻量程上限 (MΩ)。';
-    issue('irRange',msg);
-    requireForPass('补录绝缘电阻量程上限 (MΩ)');
+  for(const key of missingRanges){
+    issue(key,'请在试验条件补录'+labels[key]+'。');
+    requireForPass('补录'+labels[key]);
   }
-  if (yes('irRange') && !(n('irRange')>0) && hasIRFields(r))
-    issue('irRange','绝缘电阻量程上限应为正数 (MΩ)。','warn');
+  if(hasIRFields(r))for(const key of meterFields){
+    if(rows.some(g=>{
+      const value=conditionValue(r,g.id,key);
+      return filled(value) && !(numeric(value)>0);
+    }))issue(key,labels[key]+'应为正数。','warn');
+  }
   for (const t of r.tools)
     if (t.due && v.date && t.due < v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');
   if(outOfScope) voltageNotes.length=1;

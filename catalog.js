@@ -135,6 +135,8 @@ const labels = {
   customGroup: '实际接线组别',
   windings: '各侧标记（如 D,yn,yn）',
   megger: '兆欧表电压 (V)',
+  secondaryMegger: '二次或铁心兆欧表电压 (V)',
+  secondaryRange: '二次或铁心量程上限 (MΩ)',
 };
 const codes = 'model maker serial made kv amps hz level',
   sw = codes + ' short close open ka make mechanism',
@@ -250,7 +252,8 @@ function plate(r) {
     if (r.on.includes('oilBreak')) keys.push('oilElectrode');
   }
   if (r.type === 'tr' && r.v.connection === '其他') keys.push('customGroup', 'windings');
-  return [...keys, 'megger', ...(hasIRFields(r)?['irRange']:[]), 'plateNote'].filter(
+  if (['ct','pt','tr','iso'].includes(r.type)) keys.push('secondaryMegger','secondaryRange');
+  return sharedFields(r,[...keys, 'megger', ...(hasIRFields(r)?['irRange']:[]), 'plateNote']).filter(
     (key) => (key !== 'tempF' || useReference(r.v, 'factory')) &&
       (key !== 'tempP' || useReference(r.v, 'previous')),
   );
@@ -263,7 +266,10 @@ function phasesPlate(r) {
     ...ABC.map((c) => p + c),
   ]);
 }
-function parts(v) {
+function dcTaps(v) {
+  return [...new Set((v.tap || '').split(/[,，、\s]+/).filter(Boolean))];
+}
+function parts(v,dc=false) {
   const conn =
     v.connection === 'Dyn11n11'
       ? ['D', 'yn', 'yn']
@@ -273,7 +279,8 @@ function parts(v) {
             .map((s) => s.trim())
             .filter(Boolean)
         : v.connection?.match(/YN?|D|yn?|d/g) || [];
-  const taps = [...new Set((v.tap || '').split(/[,，、\s]+/).filter(Boolean))];
+  const available=dcTaps(v);
+  const taps=dc && available.includes(v.dcTap)?[v.dcTap]:available;
   return conn.map((code, i) => ({
     code,
     neutral: /n/i.test(code),
@@ -297,6 +304,21 @@ function parts(v) {
 function dcPairs(v,side) {
   if (side.neutral) return [['A-O',0],['B-O',1],['C-O',2]];
   return v.dcOrder==='AC' ? [['A-B',0],['A-C',2],['B-C',1]] : [['A-B',0],['B-C',1],['C-A',2]];
+}
+// Only differing conditions are stored per project on a merged record.
+const climateKeys=['temp','rh','weather'];
+const meterFields=['megger','irRange','secondaryMegger','secondaryRange'];
+function conditionValue(r,id,key){
+  return r.projectConditions?.[id]?.[key] ?? r.v[key];
+}
+function sharedFields(r,keys){
+  return keys.filter(k=>!Object.values(r.projectConditions||{}).some(obj=>Object.hasOwn(obj,k)));
+}
+function meterKey(r,group,key,range=false) {
+  const secondary=(group==='w' && /^w[1-5]/.test(key)) || group==='core' || group==='secR';
+  const separate=secondary && filled(conditionValue(r,group,'secondaryMegger'));
+  if(range && secondary && (separate || filled(conditionValue(r,group,'secondaryRange'))))return 'secondaryRange';
+  return separate?'secondaryMegger':range?'irRange':'megger';
 }
 function isIRCell(g,row,i) {
   return i>0 && !row[i].startsWith('=') && /MΩ(?!\s*\/)/.test(g.heads[i]+' '+row[0]);
@@ -393,9 +415,9 @@ function groups(r) {
           ];
     group(
       'w',
-      '绕组的绝缘电阻及交流耐压试验',
+      k==='box'?'开关下触头盒绝缘电阻及交流耐压试验':'绕组的绝缘电阻及交流耐压试验',
       [
-        '测试绕组',
+        k==='box'?'测试部位':'测试绕组',
         ct ? '出厂耐压 (kV)' : '耐压 (kV)',
         '频率 (Hz)',
         '时间 (min)',
@@ -440,7 +462,7 @@ function groups(r) {
   } else if (k === 'tr') {
     const sides = parts(v),
       rows = [];
-    for (const p of sides)
+    for (const p of parts(v,true))
       for (const tap of p.taps) {
         const prefix = 'd_' + p.i + '_' + p.code + '_' + encodeURIComponent(tap) + '_';
         dcPairs(v,p).forEach(([c,i]) =>
@@ -566,7 +588,7 @@ function groups(r) {
     ]);
     tri('ac', '主绝缘交流耐压', [
       ['volt', '电压 (kV)'],
-      ['freq', '谐振频率 (Hz)'],
+      ['freq', '试验频率 (Hz)'],
       ['time', '时间 (min)'],
       ['result', '结果'],
     ]);

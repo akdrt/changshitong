@@ -9,6 +9,7 @@ const fieldValue = (v, calc, key) => (key.startsWith('=') ? '' : v[key]) || calc
 function fixedReason(r) {
   const { v, type: k } = r,
     form = forms[k];
+  if (r.projectConditions) return '合并项目的试验条件需分项列出';
   if (v.layout === '金华组合版') return '手动选择';
   if (!form) return '按所选设备组合';
   if (filled(v.reviewReason)) return '组合版保留复核依据与处理意见';
@@ -159,6 +160,7 @@ async function fixedPages(r, push) {
 }
 function printedGroupTitle(g,cols) {
   const titles=cols.slice(1).map(j=>g.heads[j]);
+  if(g.id==='w' && g.heads[0]==='测试部位' && titles.every(t=>t.includes('MΩ')))return '开关下触头盒绝缘电阻测量';
   if(g.id==='ringIR' && !titles.some(t=>/试验电压|时间/.test(t)))return '间隔绝缘电阻';
   if(['w','withstand'].includes(g.id) && titles.every(t=>t.includes('MΩ')))
     return g.id==='w'?'绕组绝缘电阻测量':'绕组连同套管的绝缘电阻';
@@ -178,6 +180,17 @@ function requirementText(g,row,v,requirements) {
     if (rules.size>1) return used.map(c=>c.head+' '+(c.rule||'/')).join('\n');
   }
   return [...new Set(cells.map(c=>c.rule).filter(Boolean))].join('；') || '/';
+}
+function projectRows(r) {
+  const units={temp:'℃',rh:'%',megger:' V',secondaryMegger:' V',irRange:' MΩ',secondaryRange:' MΩ'};
+  return active(r).map(g=>{
+    const cols=g.heads.map((_,j)=>j).filter(j=>!j || g.rows.some(row=>filled(r.v[row[j]])));
+    const title=cols.length>1?printedGroupTitle(g,cols):g.title;
+    const details=Object.entries(r.projectConditions?.[g.id]||{}).filter(([key,value])=>
+      value || !meterFields.includes(key) || g.rows.some(row=>row.some((_,i)=>isIRCell(g,row,i))));
+    const text=details.map(([key,value])=>labels[key].split(' (')[0]+' '+(value?value+(units[key]||''):'/')).join('，');
+    return [title,r.projectStaff?.[g.id]||'/',text||'/'];
+  });
 }
 function series(r) {
   const { v } = recordView(r), k = r.type,
@@ -354,6 +367,7 @@ function series(r) {
         add('同期性（三相计算）',diffs.map(a=>a[0]),[diffs.map(a=>a[1])]);
       }
   }
+  if(r.projectConditions)add('分项试验条件',['试验项目','试验人员','现场条件'],projectRows(r),[30,18,52]);
   pairs('试验记录', [
     ['试验环境', [v.weather, k==='moa' && r.on.some(id=>['hv','sectionU'].includes(id))
       ? '温度 '+(filled(v.temp)?v.temp+'℃':'/')+'　湿度 '+(filled(v.rh)?v.rh+'%':'/') : climate(v)].filter(Boolean).join(' ')],

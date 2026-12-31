@@ -32,10 +32,26 @@ function equipmentIndex() {
 function isProfile() {
   return cur && db.devices?.includes(cur);
 }
-function registerDevice(r) {
+function copyProfile(source) {
+  const r=copyTrial(source,false);
+  r.tools=[{}];
+  for (const k of ['made','plateNote','gasTemp','ops','sampleNo','sampleTime','oilTemp','tempF',...meterFields]){
+    delete r.v[k];
+    delete r.v['preset_'+k];
+  }
+  if(db.devices?.includes(source)) carryMeters(source,r);
+  registerDevice(r,true);
+}
+function carryMeters(source,r) {
+  for(const k of meterFields)if(filled(source.v[k]))r.v[k]=r.v['preset_'+k]=source.v[k];
+}
+function registerDevice(r,copied=false) {
   if (r.type==='instrument') return toast('仪器日志请在任务页导入');
   if (!db.devices) db.devices=[];
-  applyDefaults(r,false);
+  applyDefaults(r,copied);
+  const last=db.devices.find(d=>filled(d.v.unit)) || rid(localEntry.id);
+  const unit=$('#station')?.value || last?.v.unit;
+  if(!copied && filled(unit))r.v.unit=r.v.preset_unit=unit;
   for (const k of ['date','tester','temp','rh','weather']) {
     delete r.v[k]; delete r.v['preset_'+k];
   }
@@ -53,7 +69,7 @@ function profilePage() {
   dom.innerHTML='<div class="editor"><div class="edithead"><div class="bar">'+
     btn('设备台账',"page('assets')",'icon','left')+'<h2 class="grow">'+esc(kinds[cur.type])+'</h2><small id="saved">'+
     (storageError?'保存失败':'已保存到本机')+'</small></div></div><div id="stage">'+
-    panel('设备档案',fields(['unit','location','code']))+nameplate()+
+    panel('设备档案',fields(['unit','location','code'])+btn('默认试验项目 · '+cur.on.length+' 项','chooseTests()','tint mt'))+nameplate()+
     '<div class="actions mt">'+btn('移除档案','removeProfile()','danger')+'</div></div><div class="foot"><div class="spread">'+
     btn('返回台账',"page('assets')")+btn('安排试验','scheduleTrials([cur])','primary','plus')+'</div></div></div>';
   window.scrollTo(0,0);
@@ -130,11 +146,12 @@ function trendRows(history) {
 }
 function assetHistory({source:r,history,profile}){
   pop(deviceTitle(r),'<p class="mt">'+esc(deviceDescription(r))+'</p><div class="actions mt">'+
-    (profile?btn('编辑铭牌','','tint'):'')+btn('安排试验','','primary','plus')+'</div>'+
+    (profile?btn('编辑铭牌','','tint'):'')+btn('安排试验','','primary','plus')+btn('复制为同型新设备','','copyProfile')+'</div>'+
     '<details><summary>设备铭牌</summary>'+plate(r).filter(k=>filled(r.v[k])).map(k=>'<p>'+esc((labels[k]||k)+'　'+r.v[k])+'</p>').join('')+
     phasesPlate(r).map(([label,...ks])=>'<p>'+esc(label+'　'+ks.map(k=>r.v[k]||'/').join(' / '))+'</p>').join('')+'</details>'+
     trendRows(history)+'<h3 class="mt">试验历史</h3>'+history.map(x=>
       '<button class="pointLink"><span>'+esc((x.v.date||'未填日期')+' · '+x.v.nature)+'</span><small>'+esc(x.v.tester||'')+'</small>'+icon('right')+'</button>').join(''));
+  $('#modal .copyProfile').onclick=()=>copyProfile(r);
   if(profile)$('#modal .actions .tint').onclick=()=>editProfile(profile);
   $('#modal .actions .primary').onclick=()=>scheduleTrials([r]);
   all('#modal .pointLink').forEach((el,i)=>el.onclick=()=>{edit(history[i].id);goto(3);});
@@ -155,6 +172,7 @@ function scheduleTrials(sources) {
     if(sources.some(s=>!filled(s.v.unit)||!filled(s.v.location)))return note('请先为所选设备补全场站和安装部位');
     const planned=sources.map(src=>{
       const r=copyTrial(src,true);
+      if(db.devices?.includes(src))carryMeters(src,r);
       applyDefaults(r,true);
       if(src.v.nature!==nature) {
         for(const k of ['basis','cycle','last','omit_factory','omit_previous'])delete r.v[k];
@@ -170,7 +188,7 @@ function scheduleTrials(sources) {
     if(collision && !confirm('同设备当天已有同性质任务。继续另建并保留原记录？'))return;
     const next={...db,records:planned.concat(db.records)};
     try {storeBook(next,selected);}catch {return note('本机存储不足，未创建任务');}
-    db=next;storageError=false;
+    db=next;storageError=false;taskFilter='all';taskQuery='';
     page();toast('已创建 '+planned.length+' 条任务');
   };
 }
@@ -209,7 +227,9 @@ function measurementPlan(r,g) {
       if(i && !hasRow(v,row)) continue;
       for(let j=1;j<=6;j++)add(row,j);
     }
-  }else if(['loop','ir','timing','res','loss','basic','counter','battery','pv','withstand','break','acbR','pol'].includes(g.id)){
+  }else if(g.id==='phase'){
+    for(const row of g.rows)columns(row,/^(start|finish|match)[ABC]$/);
+  }else {
     const points=fieldPeriods(g).flatMap(period=>fieldPoints(g,period));
     const prefixes={ir:/^body[ABC]$/,timing:/^(cl|op)[ABC]$/,basic:/^before[ABC]$/};
     for(const [i,j] of points){
@@ -219,6 +239,7 @@ function measurementPlan(r,g) {
          !points.some(([a,b])=>g.heads[b].startsWith('试后')&&present(g.rows[a][b])))continue;
       add(row,j);
     }
+    if(g.id==='ac')for(const row of g.rows)columns(row,/^result[ABC]$/);
     if(g.id==='pol'||g.id==='counter')for(const row of g.rows)
       columns(row,g.id==='pol'?/^pol\d+_\d+$/:/^ok[ABC]$/);
   }
@@ -255,7 +276,7 @@ function setTaskState(){
   save();goto(3,true);
   if(!storageError)toast(finish?'已完成填报，试验结论保持原样':'已恢复为待完成');
 }
-let taskFilter='all';
+let taskFilter='all', taskQuery='';
 function taskTabs(){
   const total=db.records.length,finished=db.records.filter(taskFinished).length;
   const today=db.records.filter(r=>(r.planDate||r.v.date)===localDate()).length;
@@ -319,14 +340,16 @@ function reportChecks(r, result=inspect(r)){
     for(const i of range(Number(v.count)))if(!filled(v['ratio'+i]))add('缺少数据','第 '+i+' 组额定变比',1,'ratio'+i);
   const {projects}=trialProgress(r);
   if(!projects.length)add('缺少数据','尚未选择试验项目',2);
+  const manual=[];
   for(const [i,{g,points}] of projects.entries()){
     const missing=points.filter(p=>!p.done);
     if(missing.length)add('缺少数据',g.title+' · 缺 '+missing.length+' 项'+
       (missing[0].label===g.title?'':'，'+missing[0].label),2,missing[0].key,i);
     const keys=g.rows.flatMap(row=>row.slice(1));
-    if(hasTestData(g,v) && !keys.some(k=>result.requirements[k]||result.byKey[k]?.level==='ok'))
-      add('缺少判据',g.title+' · 未匹配自动限值，请核对适用依据',2,undefined,i);
+    if(hasTestData(g,v) && !keys.some(k=>result.requirements[k]||result.byKey[k]))
+      manual.push({title:g.title,index:i});
   }
+  if(manual.length)add('人工复核','无自动限值，请按适用依据核对 · '+manual.map(m=>m.title).join('、'),2,undefined,manual[0].index);
   for(const item of result.items){
     if(item.level==='ok'||item.key==='due')continue;
     const index=projects.findIndex(({g})=>g.rows.some(row=>row.slice(1).includes(item.key)));

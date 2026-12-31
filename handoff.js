@@ -22,6 +22,10 @@ async function readRecordFile(file) {
     if (typeof r.assetId!=='string' || !/^[a-z0-9]{1,80}$/.test(r.assetId)) delete r.assetId;
     if (typeof r.planDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.planDate))delete r.planDate;
     if (r.projectStaff && !strings(r.projectStaff))throw Error('分项试验人员格式无效');
+    if (r.projectConditions && (r.projectConditions.constructor!==Object ||
+        Object.entries(r.projectConditions).some(([id,obj])=>id in Object.prototype || !strings(obj) ||
+          Object.keys(obj).some(k=>![...climateKeys,...meterFields].includes(k)))))
+      throw Error('分项试验条件格式无效');
     if (typeof r.completed!=='boolean') delete r.completed;
     const valid=new Set(groups(r).map(g=>g.id));
     if (transfer && on.some(k=>!valid.has(k))) throw Error('包含无法识别的试验项目');
@@ -73,8 +77,8 @@ function recordSummary({v,type}) {
 }
 // Ignore the local identifier and JSON property order when comparing copies.
 // Different readings or different instruments always remain separate versions.
-function recordContent({type,v,tools,on,extra,projectStaff}) {
-  return JSON.stringify({type,v,tools,on,extra,projectStaff},(_,o)=>o && o.constructor===Object ?
+function recordContent({type,v,tools,on,extra,projectStaff,projectConditions}) {
+  return JSON.stringify({type,v,tools,on,extra,projectStaff,projectConditions},(_,o)=>o && o.constructor===Object ?
     Object.fromEntries(Object.keys(o).sort().map(k=>[k,o[k]])) : o);
 }
 function handoffPlan(packets, local, current, project) {
@@ -201,7 +205,10 @@ function combineTrials(records){
      !(usableTag(first.v.code)||hardwareNumbers(first).every(usableTag)))
     throw Error('请核对场站、位置、日期、试验性质，并填写设备编号或完整出厂编号');
   const combined={id:uid(),assetId:first.assetId||first.id,type:first.type,v:{},tools:[],on:[],extra:[],completed:false,projectStaff:{}};
-  const skip=new Set(['note','tester','review','reviewDate','reviewReason','verdict']);
+  const conditions=[...climateKeys,...meterFields];
+  const skip=new Set(['note','tester','review','reviewDate','reviewReason','verdict','layout','preset_layout',
+    ...conditions,...conditions.map(k=>'preset_'+k)]);
+  const sources=new Map();
   const toolMap=new Map();
   for(const r of records){
     if(!usableTag(first.v.code) && JSON.stringify(hardwareNumbers(first))!==JSON.stringify(hardwareNumbers(r)))
@@ -222,6 +229,7 @@ function combineTrials(records){
       if(combined.on.includes(g.id))throw Error('两份记录均含“'+g.title+'”，请分别保留或核实项目');
       if(!hasTestData(g,r.v))throw Error('“'+g.title+'”未填写实测数据，请先取消空白项目');
       combined.on.push(g.id);
+      sources.set(g.id,r);
       combined.projectStaff[g.id]=r.projectStaff?.[g.id]||r.v.tester||'未填试验人';
     }
     for(const [key,value] of Object.entries(r.v)){
@@ -237,6 +245,26 @@ function combineTrials(records){
       toolMap.set(key,{...t});
     }
   }
+  // Keep different ambient conditions and instrument ranges attached to the
+  // project that recorded them. Never average values or inherit a missing range.
+  for(const key of conditions){
+    const entries=[...sources].map(([id,r])=>[id,conditionValue(r,id,key)?.trim()||'']);
+    const values=new Set(entries.map(([,value])=>value));
+    if(values.size===1){
+      const [value]=values;
+      if(value)combined.v[key]=value;
+      continue;
+    }
+    for(const [id,value] of entries){
+      if(value && ((key==='temp' && numeric(value)===null) ||
+         (key==='rh' && (numeric(value)===null || +value<0 || +value>100))))
+        throw Error('请核对分项温湿度');
+      combined.projectConditions??={};
+      combined.projectConditions[id]??={};
+      combined.projectConditions[id][key]=value;
+    }
+  }
+  combined.v.layout=combined.projectConditions || records.some(r=>r.v.layout!==first.v.layout)?'金华组合版':first.v.layout;
   combined.v.tester=[...new Set(records.map(r=>r.v.tester).filter(filled))].join('、');
   combined.v.note=records.filter(r=>filled(r.v.note)).map(r=>(r.v.tester||'未填试验人')+' · '+r.v.note).join('\n');
   if(combined.v.note.length>480||combined.v.tester.length>120)throw Error('合并后人员或备注过长，请分开出具');
@@ -258,6 +286,7 @@ function mergeTrials(){
   catch(e){return pop('无法合并','<p class="mt">'+esc(e.message)+'</p>');}
   pop('合并试验项目','<p class="mt">'+esc(deviceTitle(combined)+' · '+combined.v.nature+' · '+combined.v.date)+'</p>'+
     records.map(r=>'<div class="transferItem">'+esc(r.v.tester||'未填试验人')+'<small>'+esc(active(r).map(g=>g.title).join('、'))+'</small></div>').join('')+
+    (combined.projectConditions?'<p>不同试验条件按项目保留在组合版，修改时请编辑原件后重新合并。</p>':'')+
     '<p>保留原件，仅勾选合并后的新记录。结论与签审需重新填写。</p><div class="spread modalfoot">'+
     btn('取消','modal.close()')+btn('合并为一份','','primary')+'</div>');
   $('#modal .primary').onclick=()=>{

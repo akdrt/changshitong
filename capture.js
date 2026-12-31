@@ -691,7 +691,9 @@ function keypad(groupIndex, startRow, period=null, planned=null) {
     $('#padValue').textContent = finished?'':typed || '—';
     const draft=!finished && !message && (!repeat.checked || typed===first) && validReading()?
       keypadFeedback(target,group,group.rows[row],col,typed,baseline):null;
-    $('#padStatus').textContent = message || draft?.text || (typed?'请核对测点、单位和小数点。':previous) ||
+    const meter=conditionValue(target,group.id,meterKey(target,group.id,key()));
+    const meterHint=$('#padMeter').hidden?'':meter?'兆欧表 '+meter+' V':'请在试验条件核对兆欧表电压';
+    $('#padStatus').textContent = message || draft?.text || (typed?'请核对测点、单位和小数点。':previous) || meterHint ||
       (route?'连填自动跳过已有读数。':'请核对测点、单位和小数点。');
     $('#padStatus').className=message?'mismatch':typed?draft?.level||'':previousLevel;
     $('#padStatus').scrollTop=0;

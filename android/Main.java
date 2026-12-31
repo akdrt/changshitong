@@ -118,6 +118,9 @@ public class Main extends Activity {
   private File temp;
   private FileOutputStream stream;
   private String filename,mime;
+  @JavascriptInterface public void keepScreenOn(boolean on){
+   runOnUiThread(()->{if(browser!=null)browser.setKeepScreenOn(on);});
+  }
   @JavascriptInterface public void home(){runOnUiThread(()->moveTaskToBack(true));}
   @JavascriptInterface public void clearPhoto(){Photo.path(Main.this).delete();}
   @JavascriptInterface public synchronized boolean begin(String name,String type){
