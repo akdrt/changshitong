@@ -117,7 +117,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.6 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.7 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, assets:assetPage, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -274,7 +274,7 @@ function confirmMoaArchive(id) {
     next.v.nature=nature;
     next.on=[...source.on];
     next.extra=JSON.parse(JSON.stringify(source.extra));
-    for (const key of ['unit','location','code','serial','layout',...commonPlate.moa.split(' '),
+    for (const key of ['unit','location','code','serial',...commonPlate.moa.split(' '),
       ...phasesPlate(source).flatMap(row=>row.slice(1))]) {
       if (filled(source.v[key])) next.v[key]=source.v[key];
     }
@@ -310,7 +310,6 @@ function copyTrial(r,same) {
     'omit_previous',
     'unit',
     'nature',
-    'layout',
     'basis',
     'count',
     ...range(5).flatMap((i) => ['term', 'ratio', 'va', 'class'].map((p) => p + i)),
@@ -322,7 +321,7 @@ function copyTrial(r,same) {
   if(same){
     if (filled(r.v.cycle)) a.v.cycle=r.v.cycle;
     if (r.v.date && r.v.date<a.v.date && r.v.review && r.v.reviewDate && r.v.verdict==='合格' &&
-        r.v.layout!=='长兴原版' && !passBlockers(r).length) a.v.last=r.v.date;
+        !passBlockers(r).length) a.v.last=r.v.date;
     for(const k of ['location','code','serial',...phasesPlate(r).flatMap(row=>row.slice(1))])
       if(filled(r.v[k]))a.v[k]=r.v[k];
     for(const k of [...meterFields,'plateNote','gasTemp','ops','sampleNo','sampleTime','oilTemp','tempF'])delete a.v[k];
@@ -338,7 +337,7 @@ function create(type, ids) {
 // Only configurable defaults live on this phone. Never copy readings, ratings
 // that determine limits, or signatures into a new device.
 function defaultFields(r) {
-  const shared = {...climateDefaults, tester:'', nature:choices.nature[0], layout:choices.layout[0]};
+  const shared = {...climateDefaults, tester:'', nature:choices.nature[0]};
   const device = {};
   if (plate(r).includes('hz') && r.type!=='other') device.hz='50';
   if (['ct','pt'].includes(r.type)) device.count=windingCount(r.type);
@@ -442,7 +441,7 @@ function input(k, obj = cur.v, label = labels[k], bind = 'v', wide = false, plac
   const v = esc(terminal ? placeholder : obj[k]),
     attrs = `data-key="${esc(k)}" data-bind="${bind}"`;
   const control = choices[k]
-    ? `<select ${attrs}>${['nature', 'layout', 'count', 'verdict','moaPhases','ctptPhases'].includes(k) ? '' : '<option value="">请选择</option>'}${choices[k].map((s) => `<option value="${esc(s)}" ${s === obj[k] ? 'selected' : ''}>${s}</option>`).join('')}</select>`
+    ? `<select ${attrs}>${['nature', 'count', 'verdict','moaPhases','ctptPhases'].includes(k) ? '' : '<option value="">请选择</option>'}${choices[k].map((s) => `<option value="${esc(s)}" ${s === obj[k] ? 'selected' : ''}>${s}</option>`).join('')}</select>`
     : ['note', 'summary', 'plateNote', 'reviewReason'].includes(k)
       ? `<textarea ${attrs} rows="2" maxlength="480">${v}</textarea>`
       : `<input ${attrs} type="${['date', 'reviewDate', 'due', 'last'].includes(k) ? 'date' : 'text'}" maxlength="120" value="${v}" placeholder="${esc(placeholder)}">`;
@@ -882,11 +881,6 @@ function refresh() {
     }
     status.hidden=!blocked.length;
     status.textContent=blocked.length?(stale?'原合格结论需重新审核。选“待复核”可导出草稿。':'暂不能选合格。')+blocked.join('。')+'。':'';
-    const reason = fixedReason(cur);
-    $('#mode').textContent = reason
-      ? '金华组合版 · ' + reason
-      : '长兴原版 · ' + forms[cur.type].length + ' 页';
-    $('#mode').className = reason && cur.v.layout === '长兴原版' ? 'notice' : 'info';
   }
   return a;
 }
@@ -943,12 +937,7 @@ function reviewPage() {
     projectDetails(cur)+
     panel('结论与审核', (reviewDrafts.has(cur)?btn('恢复复核草稿','restoreReview()','tint'):'')+'<p id="passStatus" class="notice" role="status"></p>'+
       fields(['review','reviewDate',...(rest.some(x=>x.level==='review') || cur.v.reviewReason ? ['reviewReason'] : []),'verdict','note'])) +
-    panel(
-      '报告格式',
-      fields(['layout']) +
-        '<div id="mode"></div><small>长兴原版仅支持匹配的项目和一行仪器。</small>' +
-        btn('导出原始记录 CSV', "exportRaw(['" + cur.id + "'])", 'tint mt', 'save'),
-    )
+    btn('导出原始记录 CSV', "exportRaw(['" + cur.id + "'])", 'tint mt', 'save')
   );
 }
 // Android WebView resizes its layout for the keyboard. Mobile browsers may
@@ -1106,7 +1095,7 @@ function commitField(el){
   }
   if(b==='v' && k==='tap' && el.value!==dest.tap)delete dest.dcTap;
   dest[k] = el.value;
-  if (b !== 'meta' && !['verdict','review','reviewDate','reviewReason','note','layout'].includes(k)) invalidate(reviewMetadata.has(k));
+  if (b !== 'meta' && !['verdict','review','reviewDate','reviewReason','note'].includes(k)) invalidate(reviewMetadata.has(k));
   if (b==='v' && dest.verdict==='合格' && ['review','reviewDate','reviewReason','verdict'].includes(k) && passBlockers(cur).length) {
     dest.verdict='待复核';
     if (step===3) $('[data-key="verdict"]').value=dest.verdict;
@@ -1242,7 +1231,7 @@ function library() {
  ${backupDue()?'<p class="notice">建议每周备份，换机或卸载前请先导出。</p>':''}
  <div class="actions">${btn('备份与恢复', 'backup()', 'tint', 'save')}${btn('最近删除 ('+deletedTrials.length+')','showTrash()')}</div>
  <small>${lastBackup?'上次确认备份 '+esc(lastBackup):'尚未确认备份'}</small>${btn('已核实备份文件','confirmBackup()')}`)}
- <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.6 · 离线版</p>`;
+ <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.7 · 离线版</p>`;
 }
 function backup() {
   pop(
@@ -1339,10 +1328,6 @@ function validSet(ids, exporting) {
       (parts(r.v).length < 2 || !parts(r.v)[0]?.taps?.length)
     ) {
       alert('请补全变压器接线组别与分接位置');
-      return;
-    }
-    if (r.v.layout === '长兴原版' && fixedReason(r)) {
-      alert('无法按长兴原版导出：' + fixedReason(r) + '。请调整数据或选择自动选版。');
       return;
     }
     if(filled(r.v.verdict) && !choices.verdict.includes(r.v.verdict)){

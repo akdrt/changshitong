@@ -48,7 +48,7 @@ with sync_playwright() as p:
   tr.tools=[a.tools[0],{tool:'绕组直流电阻测试仪',spec:'ZZ-10',number:'TEST04',due:'2027-04-01'}];
   db.records=[a,tr,moa];db.meta={title:'示例光伏电站电气设备预防性试验报告',org:'排版演示 · 全部数据为模拟值',date:'2026-04-18',summary:'仅供检查排版，不作为现场试验依据。'};save()
  }""")
- assert ev("fixedReason(cur)")=='' 
+ assert ev("!choices.layout && !cur.v.layout")
  with page.expect_download(timeout=45000) as download:
   ev("exportPDF(db.records.map(r=>r.id),db.meta)")
  download.value.save_as(out/'Sample.pdf')
@@ -88,9 +88,13 @@ with sync_playwright() as p:
     for(const g of active(r))for(const row of g.rows)for(const key of row.slice(1))if(!key.startsWith('='))r.v[key]='123';
     inspect(r);
     await dynamicPages(r,async c=>{c.width=1;n++});
-    if(forms[k]){
+    if(['ct','pt','iso','fuse','box'].includes(k)){
      r.on=defaultGroups[k].split(' ');r.tools=[{tool:'测试'}];
-     await fixedPages(r,async c=>{c.width=1;n++})
+     r.v.layout='长兴原版';
+     const count=await dynamicPages(r,null);
+     let rendered=0;
+     await renderReports([r],null,async c=>{c.width=1;rendered++});
+     if(rendered!==count)throw Error('旧记录分页不一致 '+k);
     }
   }
   return 'Full catalog pages '+n

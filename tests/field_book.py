@@ -63,9 +63,14 @@ with sync_playwright() as p:
  f.value.set_files(str(out/'Station-Demo.json'))
  page.wait_for_function('db.records.length===15')
  plan=ev("bookPlan(db.records,db.meta)")
- assert not plan['parts'][0]['fixed']
- assert ev('''async()=>{const r=structuredClone(db.records[0]);delete r.v.code;r.v.layout='长兴原版';
-    const part=(await bookPlan([r],db.meta)).parts[0];return part.fixed && part.count===2;}''')
+ assert ev('''async()=>{const r=structuredClone(db.records[0]);delete r.v.code;
+    const count=await dynamicPages(r,null);
+    for (const layout of ['自动选版','长兴原版','金华组合版']){
+      r.v.layout=layout;
+      const part=(await bookPlan([r],db.meta)).parts[0];
+      if (part.count!==count || part.fixed) return false;
+    }
+    return true;}''')
  assert not ev("JSON.stringify(series(db.records[3])).includes('主绝缘交流耐压')")
  ev("page('reports');selectAll()")
  with page.expect_download(timeout=60000) as f:
@@ -102,5 +107,5 @@ with sync_playwright() as p:
  assert '等级 (kV)' in texts[plan['front']]
  assert '8.7/10' in texts[-1] and '26/35' in texts[7]
  assert not errors,errors
- print('PASS 15 records, JSON reimport, fixed CT pages and complete PDF',len(pdf),plan['spans'])
+ print('PASS 15 records, JSON reimport, legacy CT layouts and complete PDF',len(pdf),plan['spans'])
  b.close()

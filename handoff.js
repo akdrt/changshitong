@@ -267,7 +267,6 @@ function combineTrials(records){
       combined.projectConditions[id][key]=value;
     }
   }
-  combined.v.layout=combined.projectConditions || records.some(r=>r.v.layout!==first.v.layout)?'金华组合版':first.v.layout;
   combined.v.tester=[...new Set(records.map(r=>r.v.tester).filter(filled))].join('、');
   combined.v.note=records.filter(r=>filled(r.v.note)).map(r=>(r.v.tester||'未填试验人')+' · '+r.v.note).join('\n');
   if(combined.v.note.length>480||combined.v.tester.length>120)throw Error('合并后人员或备注过长，请分开出具');
@@ -289,7 +288,7 @@ function mergeTrials(){
   catch(e){return pop('无法合并','<p class="mt">'+esc(e.message)+'</p>');}
   pop('合并试验项目','<p class="mt">'+esc(deviceTitle(combined)+' · '+combined.v.nature+' · '+combined.v.date)+'</p>'+
     records.map(r=>'<div class="transferItem">'+esc(r.v.tester||'未填试验人')+'<small>'+esc(active(r).map(g=>g.title).join('、'))+'</small></div>').join('')+
-    (combined.projectConditions?'<p>不同试验条件按项目保留在组合版，修改时请编辑原件后重新合并。</p>':'')+
+    (combined.projectConditions?'<p>不同试验条件按项目保留在报告中，修改时请编辑原件后重新合并。</p>':'')+
     '<p>保留原件，仅勾选合并后的新记录。结论与签审需重新填写。</p><div class="spread modalfoot">'+
     btn('取消','modal.close()')+btn('合并为一份','','primary')+'</div>');
   $('#modal .primary').onclick=()=>{

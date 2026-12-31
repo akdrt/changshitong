@@ -35,7 +35,6 @@ const choices = {
   oilStage: ['变压器运行油','变压器投运前油','其他'],
   oilElectrode: ['GB/T 507 平板电极','GB/T 507 其他电极','其他'],
   nature: ['预防性试验', '交接试验'],
-  layout: ['自动选版', '长兴原版', '金华组合版'],
   count: ['1', '2', '3', '4', '5'],
   medium: ['浇注式', '油浸式', 'SF₆', '复合薄膜', '其他'],
   ptMedium: ['电磁式（固态绝缘）', '电磁式（油浸）', '电容式', '其他'],
@@ -128,7 +127,6 @@ const labels = {
   reviewDate: '审核日期',
   cycle: '要求试验周期',
   last: '上次试验日期',
-  layout: '报告版式',
   basis: '补充试验依据',
   note: '备注',
   verdict: '试验结论',
@@ -208,7 +206,6 @@ const initialTaps = 'Ⅰ,Ⅱ,Ⅲ,Ⅳ,Ⅴ';
 function fresh(type) {
   const v = {
     nature: choices.nature[0],
-    layout: choices.layout[0],
     date: localDate(),
     ...climateDefaults,
     count: windingCount(type),

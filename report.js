@@ -6,45 +6,14 @@ const titleOf = (r) =>
   ((r.type === 'other' && r.v.scope) || kinds[r.type]) + (r.type === 'care' ? '记录' : '试验报告');
 const toolsUsed = (r) => r.tools.filter((t) => Object.values(t).some(filled));
 const fieldValue = (v, calc, key) => (key.startsWith('=') ? '' : v[key]) || calc[key] || '';
-function fixedReason(r) {
-  const { v, type: k } = r,
-    form = forms[k];
-  if(k==='ct' && r.on.includes('w') && Object.keys(v).some(key=>/^w\d+testU$/.test(key)&&recorded(v[key])))
-    return '组合版保留分绕组实测耐压';
-  if (r.projectConditions) return '合并项目的试验条件需分项列出';
-  if (v.layout === '金华组合版') return '手动选择';
-  if (!form) return '按所选设备组合';
-  if (filled(v.reviewReason)) return '组合版保留复核依据与处理意见';
-  if (k==='box' && voltageNumber(v.system)!==35) return '长兴开关底版仅限已确认的 35 kV 设备';
-  if (v.nature !== '预防性试验') return '试验依据发生变化';
-  const base = defaultGroups[k].split(' ');
-  if (base.some((id) => !r.on.includes(id)) || r.on.some((id) => !base.includes(id))) return '试验项目已调整';
-  if (
-    ['ct', 'pt'].includes(k) &&
-    (v.count !== (k === 'ct' ? '5' : '3') || terminals(r).some((t, i) => t !== defaultTerminal(r, i + 1)))
-  )
-    return '绕组配置已调整';
-  if (toolsUsed(r).length !== 1) return '原版需要一行试验设备';
-  const allowed = new Set(form.flatMap(([fields]) => Object.keys(fields)));
-  allowed.add('system');
-  // The original CT and isolator sheets have no frequency cell. Keep their
-  // layout for the untouched 50 Hz preset only. Manual values must print.
-  if(v.hz==='50' && v.preset_hz===v.hz) allowed.add('hz');
-  if (
-    [...plate(r), 'last', 'cycle', 'weather', 'code', 'basis', 'note', 'tester', 'review', 'reviewDate'].some(
-      (key) => filled(v[key]) && !allowed.has(key) && !['medium', 'ptMedium', 'megger'].includes(key),
-    )
-  )
-    return '有原版未设的字段';
-  if (active(r).some((g) => !g.rows.some((row) => hasRow(v, row)))) return '空白项目已省略';
-  return '';
-}
-function canvasPage() {
+function canvasPage(measureOnly = false) {
   const el = document.createElement('canvas');
-  el.width = 1786;
-  el.height = 2526;
+  const width = 1786, height = 2526;
+  el.width = measureOnly ? 1 : width;
+  el.height = measureOnly ? 1 : height;
   const c = el.getContext('2d', { alpha: false });
-  c.scale(el.width / 595.3, el.height / 841.9);
+  c.scale(width / 595.3, height / 841.9);
+  if (measureOnly) return c;
   c.fillStyle = 'white';
   c.fillRect(0, 0, 596, 842);
   c.fillStyle = '#111';
@@ -56,30 +25,53 @@ function canvasPage() {
 function font(c, size = 10.5, bold = false) {
   c.font = (bold ? 'bold ' : '') + size + 'px "Times New Roman","Noto Serif CJK SC",SimSun,serif';
 }
+const readingToken = /^(?:[<>]=?|[≥≤±+-])\d+(?:\.\d+)?$/;
+const noLineStart = /^[、，。；：！？）》】」』.,;:!?)\]]/;
+const noLineEnd = /[（《【「『(\[]\s*$/;
 function lines(c, s, width) {
-  let arr = [],
-    line = '';
-  const tokens = String(s ?? '').match(/\([^()\n]{1,14}\)|[≥≤<>±]?\d+(?:\.\d+)? (?:kV|V|MΩ|μΩ|mΩ|Ω|μA|mA|A|ms|Hz|kVA|mg\/L|μL\/L)(?![A-Za-z/])|[A-Za-z0-9₀-₉Ωμ℃]+(?:[.\/—-][A-Za-z0-9₀-₉Ωμ℃]+)*|[\s\S]/gu) || [];
-  for (const char of tokens.flatMap(t => c.measureText(t).width > width ? [...t] : [t])) {
-    if (char === '\n' || (line && c.measureText(line + char).width > width)) {
-      arr.push(line);
-      line = char === '\n' ? '' : char;
-    } else line += char;
+  const result = [];
+  for (const paragraph of String(s ?? '').split('\n')) {
+    const tokens = paragraph.match(/（[^（）]{1,14}）|\([^()]{1,14}\)|(?:[<>]=?|[≥≤±+-])?\d+(?:\.\d+)? (?:kVA|kV|V|MΩ|μΩ|mΩ|Ω|μA|mA|A|ms|Hz|mg\/L|μL\/L)(?![A-Za-z/])|(?:[<>]=?|[≥≤±+-])\d+(?:\.\d+)?|[A-Za-z0-9₀-₉Ωμ℃]+(?:[.\/—-][A-Za-z0-9₀-₉Ωμ℃]+)*|./gu) || [];
+    // Bind punctuation before wrapping so a closing mark moves with its word.
+    const chunks = [];
+    function append(t) {
+      if (noLineStart.test(t) && chunks.length>1 && !chunks.at(-1).trim()) {
+        while (chunks.length>1 && !chunks.at(-1).trim()) t=chunks.pop()+t;
+        chunks[chunks.length-1]+=t;
+      } else if (chunks.length && (noLineStart.test(t) || noLineEnd.test(chunks.at(-1))))
+        chunks[chunks.length - 1] += t;
+      else chunks.push(t);
+    }
+    for (const t of tokens) {
+      if (t.length === 1 || c.measureText(t).width <= width || readingToken.test(t)) append(t);
+      else if (t.includes(' ') && /^(?:[<>]=?|[≥≤±+-])?\d/.test(t)) {
+        const [value,unit] = t.split(' ');
+        append(value); append(' '); append(unit);
+      } else for (const ch of t) append(ch);
+    }
+    let line = '';
+    for (const chunk of chunks) {
+      if (line.trim() && c.measureText(line + chunk).width > width) {
+        result.push(line.trimEnd());
+        line = '';
+      }
+      line += chunk;
+    }
+    result.push(line.trimEnd());
   }
-  arr.push(line);
-  return arr;
+  return result;
 }
-function textBox(c, x, y, w, h, s, size = 10.5, align = 'center', bold = false, wrap = true) {
+function textBox(c, x, y, w, h, s, size = 10.5, align = 'center', bold = false) {
   if (!filled(s)) return;
   font(c, size, bold);
-  let a = wrap ? lines(c, s, w - 4) : [s];
-  while (a.length * size * 1.18 > h && size > 7) {
-    size -= 0.25;
+  let a = lines(c, s, w - 4);
+  while (size > 7 && (a.length * size * 1.18 > h || a.some(t=>c.measureText(t).width > w - 4))) {
+    size = Math.max(7, size - 0.25);
     font(c, size, bold);
-    a = wrap ? lines(c, s, w - 4) : [s];
+    a = lines(c, s, w - 4);
   }
-  if (a.length * size * 1.1 > h || (!wrap && c.measureText(s).width > w * 1.55))
-    throw Error('文字过长，请改用金华组合版或缩短内容：' + String(s).slice(0, 22));
+  if (a.length * size * 1.1 > h || a.some(t=>c.measureText(t).width > w * 1.55))
+    throw Error('报告栏位空间不足，请缩短或拆分以下内容：' + String(s).slice(0, 22));
   const dy = Math.min(h / a.length, size * 1.36);
   c.textAlign = align;
   c.textBaseline = 'alphabetic';
@@ -94,7 +86,7 @@ function textBox(c, x, y, w, h, s, size = 10.5, align = 'center', bold = false, 
     }
   });
 }
-// Original JPEG and transparent PNG from the Jinhua Word report.
+// Keep the original institution artwork on all generated reports.
 const instituteName = '苏州热工研究院有限公司';
 async function reportMark(id) {
   const img = document.getElementById(id);
@@ -118,47 +110,12 @@ function drawMark(c, img, x, y, w) {
   } else caption('中广核 CGN', .062, .76, .876, .36);
 }
 function reportHeader(c, logo, x, width) {
-  // The earliest Changxing table starts at 72 pt, dynamic headings at 57 pt.
   c.save();
   drawMark(c, logo, x-6, 20, 100);
   c.fillStyle = '#003e65';
   textBox(c, x, 21, width+3, 24, instituteName, 12, 'right');
   c.fillRect(x, 50, width, .65);
   c.restore();
-}
-async function fixedPages(r, push) {
-  const logo = await reportMark('cgnMark');
-  const { v } = recordView(r), k = r.type;
-  const fields = { ...v, ...toolsUsed(r)[0], std: std(v), climate: climate(v), maker2: v.maker };
-  if(voltageText(r) && k!=='box' && !String(v.location||'').toLowerCase().replace(/\s/g,'').startsWith(voltageText(r).replace(' ','').toLowerCase()))
-    fields.location=[voltageText(r),v.location].filter(filled).join(' ');
-  for (const key of ['date', 'due', 'reviewDate']) fields[key] = fields[key]?.replaceAll('-', '.');
-  for (const [map, bg] of forms[k]) {
-    const im = new Image();
-    im.src = 'data:image/png;base64,' + bg;
-    await im.decode();
-    const c = canvasPage();
-    c.drawImage(im, 0, 0, 595.3, 841.9);
-    reportHeader(c, logo, 84.5, 426.3);
-    for (const [key, [l, t, x, b]] of Object.entries(map)) {
-      const header =
-        t < 145 && b <= 148 && ['unit', 'maker', 'nature', 'location', 'std', 'climate'].includes(key);
-      const data = fields[key] || (/^(w\d|check|iso[A-C]|secR|fuse[A-C])/.test(key) ? '/' : '');
-      textBox(
-        c,
-        l,
-        t,
-        x - l,
-        b - t,
-        data,
-        header || k === 'pt' || k === 'iso' ? 10.5 : 11,
-        'center',
-        false,
-        !header && b - t > 23,
-      );
-    }
-    await push(c.canvas);
-  }
 }
 function printedGroupTitle(g,cols) {
   const titles=cols.slice(1).map(j=>g.heads[j]);
@@ -399,135 +356,118 @@ function series(r) {
   return sections;
 }
 async function dynamicPages(r, push, custom, headingTitle = '分项报告目录') {
-  const { v } = r,
-    sections = custom || series(r),
-    x = 64,
-    w = 467,
-    bottom = 783,
-    logo = push && await reportMark('cgnMark');
-  let c,
-    y,
-    page = 0,
-    density = 1;
-  const start = () => {
-    page++;
-    if (push) {
-      c=canvasPage();
-      reportHeader(c, logo, x, w);
+  const { v } = r, sections = custom || series(r);
+  const x = 64, w = 467, bottom = 783;
+  const measure = canvasPage(true);
+  const title = custom ? headingTitle : titleOf(r);
+  // Reserve a 10 pt gutter. Both columns start at the same baseline.
+  let top = 94;
+  const metadata = [];
+  if (!custom) {
+    const right = 191, left = w - right - 10;
+    font(measure, 10.5);
+    for (const [a,b] of [
+      ['场站名称：' + (v.unit || ''), '试验性质：' + v.nature + (voltageText(r)?'　等级：'+voltageText(r):'')],
+      ['设备名称：' + (v.location || ''), '系统编号：' + (v.code || '/')],
+    ]) {
+      let height = 0;
+      for (const [offset,width,text] of [[0,left,a],[left+10,right,b]]) {
+        const h = 6 + 14 * lines(measure,text,width-4).length;
+        metadata.push([x+offset,top,width,h,text]);
+        height = Math.max(height,h);
+      }
+      top += height;
     }
-    else if (!c) c=document.createElement('canvas').getContext('2d');
-    y = 57;
-    textBox(
-      c,
-      x,
-      y,
-      w,
-      31,
-      (custom ? headingTitle : titleOf(r)) + (page > 1 ? '（续）' : ''),
-      16,
-      'center',
-      true,
-    );
-    y += 37;
-    if (!custom) {
-      for (const [a, b] of [
-        ['场站名称：' + (v.unit || ''), '试验性质：' + v.nature + (voltageText(r)?'　等级：'+voltageText(r):'')],
-        ['设备名称：' + (v.location || ''), '系统编号：' + (v.code || '/')],
-      ]) {
-        textBox(c, x, y, 281, 20, a, 10.5, 'left', false, false);
-        textBox(c, x + 281, y, 186, 20, b, 10.5, 'left', false, false);
-        y += 20;
+  }
+  const space = bottom - top;
+  // Measure each row once per candidate. The winning page plan is also the
+  // drawing order, including repeated titles, notes, headers and kept tails.
+  function paginate(density) {
+    function row(data, weights, head = false, section = false) {
+      const ratios = weights || data.map(()=>1);
+      const total = ratios.reduce((a,b)=>a+b,0);
+      const widths = ratios.map(n=>w*n/total);
+      const size = (data.length > 7 ? 9 : 10.5) * (density < 0.91 ? 0.93 : 1);
+      font(measure,size,head);
+      const height = Math.max(20*density, ...data.map((s,i)=>
+        lines(measure,s,widths[i]-6).length * size*1.25 + Math.max(2,7*density-1)));
+      return {data,widths,size,head,section,height};
+    }
+    const sum = rows=>rows.reduce((h,r)=>h+r.height,0);
+    const groups = sections.map((g,i)=>{
+      const label = (i+1)+'. '+g.name;
+      const headers = [];
+      if (g.note) headers.push(row([g.note]));
+      if (g.heads) headers.push(row(g.heads,g.widths,true));
+      const heading = [row([label],null,false,true),...headers];
+      const continued = [row([label+'（续）'],null,false,true),...headers];
+      const body = g.rows.map(data=>row(data,g.widths));
+      return {name:g.name,heading,continued,body,height:sum(heading)+sum(body)};
+    });
+    const pages = [[]];
+    let remaining = space, tail = groups.reduce((s,g)=>s+g.height,0);
+    function next() {
+      pages.push([]);
+      remaining = space;
+    }
+    function add(rows) {
+      for (const item of rows) {
+        if (item.height > remaining) return false;
+        pages.at(-1).push(item);
+        remaining -= item.height;
+      }
+      return true;
+    }
+    for (const g of groups) {
+      const keepTail = ['试验设备','试验记录'].includes(g.name) && tail < space*0.48 && tail > remaining;
+      const first = sum(g.heading)+(g.body[0]?.height||0);
+      if (first > space) return null;
+      if (pages.at(-1).length && (keepTail || first > remaining ||
+          (g.height < 300 && g.height > remaining))) next();
+      if (!add(g.heading)) return null;
+      for (const item of g.body) {
+        if (item.height > remaining) {
+          next();
+          if (!add(g.continued)) return null;
+        }
+        if (!add([item])) return null;
+      }
+      tail -= g.height;
+    }
+    return pages;
+  }
+  let pages = paginate(1);
+  if (!pages || pages.length > 1) {
+    for (const density of [0.97,0.94,0.91,0.88,0.85,0.82,0.79]) {
+      const candidate = paginate(density);
+      if (candidate && (!pages || candidate.length < pages.length)) {
+        pages = candidate;
+        break;
       }
     }
-  };
-  start();
-  const next = async () => {
-    if(push)await push(c.canvas);
-    start();
-  };
-  function row(data, weights, y, draw, head = false, section = false) {
-    const widths = weights || data.map(() => 1),
-      total = widths.reduce((a, b) => a + b, 0);
-    const size = (data.length > 7 ? 9 : 10.5) * (density < 0.91 ? 0.93 : 1);
-    font(c, size, head);
-    const h = Math.max(
-      20 * density,
-      ...data.map(
-        (s, i) =>
-          lines(c, s, (w * widths[i]) / total - 6).length * (size * 1.25) + Math.max(2, 7 * density - 1),
-      ),
-    );
-    if (h > 630) throw Error('单行过长，请缩短文字或拆为多行');
-    if (draw && push) {
+  }
+  if (!pages) throw Error('单个项目过长，请缩短文字或拆分记录');
+  if (!push) return pages.length;
+  const logo = await reportMark('cgnMark');
+  for (const [index,rows] of pages.entries()) {
+    const c = canvasPage();
+    reportHeader(c,logo,x,w);
+    textBox(c,x,57,w,31,title+(index?'（续）':''),16,'center',true);
+    for (const cell of metadata) textBox(c,...cell,10.5,'left');
+    let y = top;
+    for (const {data,widths,height,size,head,section} of rows) {
       let l = x;
-      data.forEach((s, i) => {
-        const ww = (w * widths[i]) / total;
-        c.strokeRect(l, y, ww, h);
-        textBox(
-          c,
-          l,
-          y,
-          ww,
-          h,
-          s,
-          size,
-          section || data.length === 1 || String(s || '').length > 26 ? 'left' : 'center',
-          head,
-        );
-        l += ww;
+      data.forEach((s,i)=>{
+        c.strokeRect(l,y,widths[i],height);
+        const align = section || data.length === 1 || String(s||'').length > 26 ? 'left' : 'center';
+        textBox(c,l,y,widths[i],height,s,size,align,head);
+        l += widths[i];
       });
+      y += height;
     }
-    return h;
+    await push(c.canvas,index+1,pages.length);
   }
-  function estimate(g, i) {
-    return (
-      row([i + 1 + '. ' + g.name], null, 0, false) +
-      (g.note ? row([g.note],null,0,false) : 0) +
-      (g.heads ? row(g.heads, g.widths, 0, false, true) : 0) +
-      g.rows.reduce((sum, r) => sum + row(r, g.widths, 0, false), 0)
-    );
-  }
-  const measure = () => sections.map(estimate).reduce((a, b) => a + b, 0);
-  const space = bottom - y,
-    goal = Math.ceil(measure() / space);
-  if (goal > 1) {
-    for (const d of [0.97, 0.94, 0.91, 0.88, 0.85, 0.82, 0.79]) {
-      density = d;
-      if (measure() <= (goal - 1) * space) break;
-      density = 1;
-    }
-  }
-  for (const [i, g] of sections.entries()) {
-    const label = i + 1 + '. ' + g.name;
-    function heading(show, cont = false) {
-      let h = row([label + (cont ? '（续）' : '')], null, y, show, false, true);
-      if (g.note) h += row([g.note], null, y+h, show);
-      if (g.heads) h += row(g.heads, g.widths, y + h, show, true);
-      return h;
-    }
-    const heights = g.rows.map((a) => row(a, g.widths, y, false)),
-      need = heading(false);
-    const tail = sections.slice(i).reduce((s, group, j) => s + estimate(group, i + j), 0);
-    if (
-      (['试验设备', '试验记录'].includes(g.name) && tail < space * 0.48 && y + tail > bottom) ||
-      y + need + heights[0] > bottom ||
-      (y + need + heights.reduce((a, b) => a + b, 0) > bottom &&
-        need + heights.reduce((a, b) => a + b, 0) < 300)
-    )
-      await next();
-    if (y + need + heights[0] > bottom) throw Error('单个项目过长，请拆分记录');
-    y += heading(true);
-    for (const [j, a] of g.rows.entries()) {
-      if (y + heights[j] > bottom) {
-        await next();
-        y += heading(true, true);
-        if (y + heights[j] > bottom) throw Error('行过长，请拆分记录');
-      }
-      y += row(a, g.widths, y, true);
-    }
-  }
-  if(push)await push(c.canvas);
-  return page;
+  return pages.length;
 }
 function projectSections(rs,meta,name) {
   const unique=a=>[...new Set(a.filter(filled))];
@@ -622,7 +562,7 @@ function bookMetadata(rs,meta) {
   for (const [key,value] of Object.entries(bookDefaults(rs))) if(!filled(result[key])) result[key]=value;
   return result;
 }
-// Plan physical pages before printing the directory. The fixed backgrounds remain unchanged.
+// Plan physical pages before printing the directory.
 async function bookPlan(rs,meta){
   meta=bookMetadata(rs,meta);
   const stations=[...new Set(rs.map(r=>r.v.unit).filter(filled))];
@@ -631,17 +571,7 @@ async function bookPlan(rs,meta){
   const overview=projectSections(rs,meta,name);
   const front=2+await dynamicPages(rs[0],null,overview,'检测概况');
   const parts=[];
-  for(const r of rs){
-    if(r.v.layout==='长兴原版' && !fixedReason(r)){
-      try{
-        let count=0;
-        await fixedPages(r,async c=>{count++;c.width=1;});
-        parts.push({fixed:true,count});
-        continue;
-      }catch(e){if(r.v.layout==='长兴原版')throw e;}
-    }
-    parts.push({fixed:false,count:await dynamicPages(r,null)});
-  }
+  for (const r of rs) parts.push({count:await dynamicPages(r,null)});
   let directoryCount=1;
   for(let i=0;i<10;i++){
     let total=front+directoryCount;
@@ -660,8 +590,8 @@ async function bookPages(rs, meta, push, plan) {
   const c = canvasPage(), {name}=plan;
   // Word stores the original mark widths in EMUs (12,700 per point).
   drawMark(c, await reportMark('instituteMark'), 85, 72, 2582545/12700);
-  if (meta.number) textBox(c, 91, 140, 420, 22, '报告编号：'+meta.number, 11, 'left');
-  if (meta.project) textBox(c, 91, 163, 420, 22, '项目号：'+meta.project, 11, 'left');
+  if (meta.number) textBox(c, 91, 140, 420, 45, '报告编号：'+meta.number, 11, 'left');
+  if (meta.project) textBox(c, 91, 185, 420, 45, '项目号：'+meta.project, 11, 'left');
   const draft=rs.some(r=>!r.v.verdict || r.v.verdict==='待复核' || !r.v.review || !r.v.reviewDate)
     || ['author','check','review','approve'].some(key=>!filled(meta[key]));
   const title = name.length>19 ? name.replace(/(.+)(电气设备[^\n]{0,14}报告)$/, '$1\n$2') : name;
@@ -689,61 +619,76 @@ async function bookPages(rs, meta, push, plan) {
     ['日期', '日期', '日期', '日期'],
     ['', '', '', ''],
   ];
-  table.forEach((row, i) =>
-    row.forEach((s, j) => {
-      a.strokeRect(65 + j * 116, 235 + i * 42, 116, 42);
-      textBox(a, 65 + j * 116, 235 + i * 42, 116, 42, s, 11);
-    }),
-  );
-  [meta.lead, meta.tech, meta.people].forEach((s, i) =>
-    textBox(
-      a,
-      65,
-      608 + i * 44,
-      465,
-      44,
-      ['项目负责人', '项目技术负责人', '项目参加人员'][i] + '：' + (s || ''),
-      11,
-      'left',
-    ),
-  );
+  // Wider value cells on the first two rows leave the four signature columns equal.
+  const widths = table.map((_,i)=>i<2 ? [76,156,76,156] : [116,116,116,116]);
+  const staff = ['项目负责人','项目技术负责人','项目参加人员'].map((role,i)=>
+    role+'：'+([meta.lead,meta.tech,meta.people][i] || ''));
+  // Prefer normal type and generous signature spaces. Tighten blank padding
+  // before scaling the text, always reserving the footer below 783 pt.
+  let layout;
+  for (const size of [11,10.5,10,9.5,9,8.5,8]) {
+    font(a,size);
+    const needed = (s,w)=>lines(a,s,w-4).length*size*1.3+7;
+    for (const compact of [false,true]) {
+      const min = compact ? [30,30,24,30,24,40,24,32] : table.map(()=>42);
+      const heights = table.map((row,i)=>Math.max(min[i],...row.map((s,j)=>needed(s,widths[i][j]))));
+      const roles = staff.map(s=>Math.max(compact?25:44,needed(s,465)));
+      const gap = compact ? 12 : 37;
+      if (235+gap+[...heights,...roles].reduce((a,b)=>a+b,0) <= 783) {
+        layout = {size,heights,roles,gap};
+        break;
+      }
+    }
+    if (layout) break;
+  }
+  if (!layout) throw Error('签审页内容过长，请精简文件编码、关键词或人员名单');
+  let y = 235;
+  table.forEach((row,i)=>{
+    const h = layout.heights[i];
+    let x = 65;
+    row.forEach((s,j)=>{
+      const w = widths[i][j];
+      a.strokeRect(x,y,w,h);
+      textBox(a,x,y,w,h,s,layout.size);
+      x += w;
+    });
+    y += h;
+  });
+  y += layout.gap;
+  staff.forEach((s,i)=>{
+    textBox(a,65,y,465,layout.roles[i],s,layout.size,'left');
+    y += layout.roles[i];
+  });
   await push(a.canvas);
   await dynamicPages(rs[0], push, plan.overview, '检测概况');
   await dynamicPages(rs[0], push, plan.directory);
 }
+function pageNumber(canvas,page,total) {
+  textBox(canvas.getContext('2d'),64,792,467,20,'第 '+page+' 页 / 共 '+total+' 页',10);
+}
 async function renderReports(rs, meta, push) {
-  if(meta) {
+  if (meta) {
     meta=bookMetadata(rs,meta);
     const plan=await bookPlan(rs,meta);
     let page=0;
-    const emit=async (canvas,fixed=false)=>{
+    const emit=async canvas=>{
       page++;
-      if(!fixed && page>1)textBox(canvas.getContext('2d'),64,792,467,20,'第 '+page+' 页 / 共 '+plan.total+' 页',10,'center');
+      if (page>1) pageNumber(canvas,page,plan.total);
       await push(canvas);
     };
     await bookPages(rs,meta,emit,plan);
-    for(const [i,r] of rs.entries()){
-      const from=page;
-      if(plan.parts[i].fixed)await fixedPages(r,c=>emit(c,true));
-      else await dynamicPages(r,emit);
-      if(page-from!==plan.parts[i].count)throw Error('分页发生变化，请重新生成。');
+    for (const [i,r] of rs.entries()) {
+      const count=await dynamicPages(r,emit);
+      if (count!==plan.parts[i].count) throw Error('分页发生变化，请重新生成。');
     }
-    if(page!==plan.total)throw Error('页码不一致，请重新生成。');
+    if (page!==plan.total) throw Error('页码不一致，请重新生成。');
     return;
   }
   for (const r of rs) {
-    if (fixedReason(r)) await dynamicPages(r, push);
-    else {
-      const ready = [];
-      try {
-        await fixedPages(r, async (c) => ready.push(c));
-      } catch (e) {
-        if (r.v.layout === '长兴原版') throw e;
-        await dynamicPages(r, push);
-        continue;
-      }
-      for (const c of ready) await push(c);
-    }
+    await dynamicPages(r,async (canvas,page,total)=>{
+      if (total>1) pageNumber(canvas,page,total);
+      await push(canvas);
+    });
   }
 }
 // The bitmap stays the authoritative print surface. A zero-ink Type 3 font

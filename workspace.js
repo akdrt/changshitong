@@ -368,7 +368,6 @@ function reportChecks(r, result=inspect(r)){
   if(v.verdict==='待复核'||!v.verdict)add('人工复核','试验结论待确认',3,'verdict');
   for(const [key,message] of signatureChecks(v))
     add('人工复核',message,key==='date'?0:3,key);
-  if(v.layout==='长兴原版'&&fixedReason(r))add('超限或异常','版式不适用 · '+fixedReason(r),3,'layout');
   return rows;
 }
 function locateCheck(id,tab,key,index){
@@ -412,8 +411,7 @@ async function verifyLayout(records,book,el){
     }
     let pages=0;
     if(book)pages=(await bookPlan(records,db.meta)).total;
-    else if(fixedReason(records[0]))pages=await dynamicPages(records[0],null);
-    else pages=forms[records[0].type].length;
+    else pages=await dynamicPages(records[0],null);
     el.textContent='列数已核对 · 预计 '+pages+' 页，请预览';
   }catch(e){el.textContent='请复核排版 · '+e.message;el.className='notice';}
 }

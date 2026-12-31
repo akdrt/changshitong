@@ -93,7 +93,7 @@ with sync_playwright() as p:
       const b=copyTrial(a,true);b.on=['ratio'];
       Object.assign(b.v,{temp:'20',rh:'42',tester:'李工',actual0_0:'200',ratio1:'200/1',layout:'金华组合版'});
       const m=combineTrials([a,b]);
-      if(m.v.temp || m.v.rh || !inspect(m).requirements.w0A0 || m.v.layout!=='金华组合版')return false;
+      if(m.v.temp || m.v.rh || !inspect(m).requirements.w0A0 || m.v.layout!==undefined)return false;
       const pkg={format:handoffFormat,version:1,meta:{},records:[m]};
       const {records:[r]}=await readRecordFile(new File([JSON.stringify(pkg)],'test.json'));
       const csv=rawCSV([r]);
