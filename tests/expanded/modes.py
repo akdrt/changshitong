@@ -71,7 +71,12 @@ with sync_playwright() as p:
  click('拍照');upload('videoD/D001.png');scan()
  print('D001',page.locator('#sourceText').input_value(),flush=True)
  assert page.locator('#sourceText').input_value()=='2.75'
- click('核对单值');check()
+ click('核对单值')
+ assert page.locator('#photoChecked').is_disabled()
+ page.locator('#photoRepeat').fill('2.57')
+ assert page.locator('#photoChecked').is_disabled()
+ page.locator('#photoRepeat').fill('2.75')
+ check()
  page.screenshot(path='dist/meter26.png')
  assert not ev("cur.v.extra00_0")
  click('确认填入')

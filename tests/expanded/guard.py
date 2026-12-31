@@ -33,7 +33,9 @@ def replay():
     recognize=async()=>raw;
     await $('#photoArea button').onclick();
     all('#modal .actions button').at(-1).click();
-    const values=all('#pendingReadings input:not([type=checkbox])').map(x=>x.value);
+    const values=all('#pendingReadings input:not([type=checkbox]):not(#photoRepeat)').map(x=>x.value);
+    if(!paper && values.length && (!$('#photoRepeat') || $('#photoRepeat').value || !$('#photoChecked').disabled))
+      throw Error('Missing independent re-entry '+id);
     if((values.length && values.length!==size) || !$('.capturePanel .primary').disabled || JSON.stringify(cur)!==prior)
       throw Error('Unsafe staging '+id);
     result[id]=values.join(' ');
