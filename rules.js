@@ -2,6 +2,41 @@
 const numeric = (s) => (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(String(s).trim()) && isFinite(+s) ? +s : null);
 const trimNum = (n, d = 3) => (Number.isFinite(n) ? String(+n.toFixed(d)) : '');
 const pct = (x, y) => (x / y - 1) * 100;
+function validDay(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value||'') && Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0,10)===value;
+}
+const recorded=value=>filled(value) && value.trim()!=='/';
+function signatureChecks(v) {
+  const errors=[];
+  if(!validDay(v.date))errors.push(['date','填写有效试验日期']);
+  if(!recorded(v.review))errors.push(['review','填写审核人员']);
+  if(!validDay(v.reviewDate))errors.push(['reviewDate','填写有效审核日期']);
+  else if(validDay(v.date) && v.reviewDate<v.date)errors.push(['reviewDate','审核日期不能早于试验日期']);
+  return errors;
+}
+// Positive recognition is intentionally narrow. Do not treat "未发生击穿"
+// as "击穿", or accept a failure simply because it also contains "合格".
+function outcome(value) {
+  const text=String(value||'').normalize('NFKC').replace(/\s/g,'').replace(/[。.]+$/,'');
+  if(!text || text==='/')return 'missing';
+  if(/^(?:(?:耐压|交流耐压|耐压试验|试验)?(?:合格|通过|正常|成功)|符合要求|无异常|未见异常|OK|PASS)$/i.test(text) ||
+    /^(?:无|未|未见|未发生|未出现)(?:击穿|闪络)(?:(?:、|,|和|及|或)?(?:无|未|未见|未发生|未出现)?(?:击穿|闪络))?(?:现象)?$/.test(text))
+    return 'pass';
+  return /不合格|未通过|不通过|不符合|不正常|击穿|闪络|失败|异常|不一致|^否$|FAIL/i.test(text)?'fail':'unknown';
+}
+// Both sides must use the same unit system. More complex/multi-ratio
+// nameplates are left for review rather than guessed from a partial match.
+function nominalRatio(value,type) {
+  const text=String(value||'').normalize('NFKC').replace(/\s/g,'').toUpperCase();
+  const pair=text.match(/^(\d+(?:\.\d+)?)(KV|V|A)?[/:](\d+(?:\.\d+)?)(KV|V|A)?$/);
+  if(!pair)return numeric(text)>0?numeric(text):null;
+  const [,a,ua,b,ub]=pair, units=type==='ct'?['A']:['KV','V'];
+  if(!(a>0 && b>0) || [ua,ub].some(u=>u&&!units.includes(u)))return null;
+  const scale=u=>u==='KV'?1000:1;
+  const ratio=a*scale(ua||ub)/(b*scale(ub||ua));
+  return Number.isFinite(ratio) && ratio>0?ratio:null;
+}
 function inspect(r) {
   const { v, raw: rows } = recordView(r),
     k = r.type,
@@ -11,7 +46,7 @@ function inspect(r) {
     byKey = {};
   const on = (id) => rows.some((g) => g.id === id),
     n = (id) => numeric(v[id]),
-    yes = (id) => filled(v[id]) && v[id].trim() !== '/';
+    yes = (id) => recorded(v[id]);
   const selected = voltageNumber(v.system);
   const outOfScope = selected>750 || (filled(v.system) && !selected);
   const u = outOfScope ? null : selected, rated = voltageNumber(v.kv);
@@ -197,6 +232,12 @@ function inspect(r) {
     emit(key, text, level, true);
     issues.push(text);
   }
+  const unmapped=unmappedReadings(r);
+  if(unmapped.length){
+    const msg='有 '+unmapped.length+' 个数据未对应当前铭牌，请恢复绕组、接线或档位后核对';
+    issue(k==='tr'?'tap':'count',msg,'warn');
+    requireForPass(msg);
+  }
   if (on('ratio')) {
     for (const row of rows.find(g=>g.id==='ratio').rows) {
       const [pos,ref,input,output,actual]=row;
@@ -204,7 +245,10 @@ function inspect(r) {
       calc[ref]=legacy || plateValue || '';
       if (legacy && plateValue && legacy!==plateValue)
         issue(ref,pos+' 原填额定变比 '+legacy+' 与铭牌 '+plateValue+' 不同，请核对。');
-      if (![input,output,actual].some(yes)) continue;
+      if (![input,output,actual].some(yes)) {
+        requireForPass('补全各相、各绕组的实测变比或一次和二次读数');
+        continue;
+      }
       if (!filled(calc[ref])) issue(ref,pos+' 请在铭牌中填写对应绕组的额定变比。');
       if (n(input)>0 && n(output)>0) {
         calc[actual]=trimNum(n(input)/n(output),5);
@@ -214,6 +258,21 @@ function inspect(r) {
         issue(n(input)>0?output:input,pos+' 一次和二次实测值应成对填写且大于零。');
       }
       if (yes(actual) && !(n(actual)>0)) issue(actual,pos+' 实测变比请填正数，例如 60。');
+      const measured=n(input)>0 && n(output)>0?n(input)/n(output):null;
+      if (((yes(input)||yes(output)) && !(measured>0 && Number.isFinite(measured))) ||
+          (yes(actual) && !(n(actual)>0)))requireForPass('核对变比正数及成对的实测值');
+      const ratedRatio=nominalRatio(plateValue||legacy,k);
+      if(!ratedRatio){
+        if(recorded(calc[ref]))issue(actual,pos+' 额定变比含多档或复杂单位，请按铭牌人工核对。');
+        else requireForPass('填写对应绕组的额定变比');
+      }else{
+        // A factor of two is a transcription check, not an accuracy-class limit.
+        for(const [key,value] of [[actual,n(actual)],[input,measured]]){
+          if(value>0 && (value>=2*ratedRatio || value<=ratedRatio/2))
+            issue(key,pos+' 实测变比 '+trimNum(value,5)+' 与铭牌折算值 '+trimNum(ratedRatio,5)+
+              ' 相差至少两倍，请核对小数点、单位和分接。此项为录入检查。','warn');
+        }
+      }
     }
   }
   // Never substitute the system class for the nameplate rating or test voltage.
@@ -331,10 +390,29 @@ function inspect(r) {
       if(yes(key))limit(key,'本体油乙炔 (μL/L)',0,max,'DL 表5 注意值，'+voltageText(r));
     }
   }
+  if(k==='cable' && on('ac')){
+    if(!choices.insType.includes(v.insType))requireForPass('补全电缆绝缘类型');
+    else if(!['橡塑','挤包橡塑'].includes(v.insType)){
+      issue('insType','本绝缘类型无自动耐压判据，请按适用方案复核。');
+      if(!yes('basis'))requireForPass('补充该绝缘类型的交流耐压试验依据');
+    }
+    if(!u || !yes('rating'))requireForPass('核对电缆系统电压和铭牌 U₀/U');
+    for(const c of ABC){
+      const missing=['volt','freq','time'].filter(p=>!(n(p+c)>0));
+      if(missing.length)requireForPass(c+'相耐压电压、频率、时间应为正数');
+      const status=outcome(v['result'+c]);
+      if(status==='missing'||status==='unknown'){
+        const msg=c+'相耐压结果'+(status==='missing'?'未填':'不明确')+'，请明确填写通过或未通过';
+        issue('result'+c,msg);
+        requireForPass(msg);
+      }
+    }
+  }
   const vlf=k==='cable' && on('ac') ? ABC.filter(c=>n('freq'+c)===0.1) : [];
   if(vlf.length){
     note('0.1 Hz 超低频耐压需另核专项依据，不适用 20～300 Hz 对照值。');
-    if(!yes('basis'))requireForPass('补充超低频耐压试验依据');
+    if(!yes('basis') || /^(?:DL\/?T596(?:-2021)?|GB50150(?:-2016)?)$/i.test(v.basis.replace(/\s/g,'')))
+      requireForPass('补充超低频耐压试验依据');
     for(const c of vlf){
       issue('freq'+c,c+'相 0.1 Hz 超低频耐压，请按专项依据复核方法、电压、时间和结果。');
       if(!(n('volt'+c)>0 && n('time'+c)>0 && yes('result'+c)))requireForPass('补全超低频耐压电压、时间及结果');
@@ -374,6 +452,7 @@ function inspect(r) {
       const duration=gb && low?[15,60]:[60];
       const ref=gb?'GB 表17.0.5':u<=35?'DL 表42':'DL 表43';
       const values=multiple.map(m=>+trimNum(m*U0,8));
+      if(!match)requireForPass('核对电缆铭牌 U₀/U 和系统电压的匹配关系');
       const rounded=[];
       if(!vlf.length || ABC.some(c=>!vlf.includes(c) && yes('freq'+c)))note(values.length ? ref+' · 交流耐压记录对照 '+pair+' kV，'+multiple.join(' 或 ')+' 倍 U₀，'+duration.join(' 或 ')+' min，20～300 Hz。仅复核记录，具体方案需另行确认。'
         : '核实电缆 U₀/U 与系统电压。66 kV 及以上预试须确认挤包橡塑结构。未匹配时请人工复核。');
@@ -395,6 +474,24 @@ function inspect(r) {
         else issue('freq'+c,c+'相 未记录频率，请核对 '+ref+' 的适用范围。');
       }
       if(rounded.length)issue('volt'+rounded[0],rounded.join('、')+'相记录 14.8 kV，与表列 14.79 kV 保留一位小数一致，需核实仪表分辨率。');
+    }
+  }
+  if(k==='moa' && (on('ir')||on('hv'))){
+    const scope=moaScope(v);
+    for(const c of ABC){
+      if(!scope.includes(c)){
+        if((on('ir') && ['body','base'].some(p=>yes(p+c))) ||
+           (on('hv') && ['u1','leak','u3','ripple'].some(p=>yes(p+c))))
+          requireForPass(c+'相已有实测，请核对本次试验相别');
+        continue;
+      }
+      if(on('ir')){
+        const raw=v['body'+c];
+        if(!meterSymbol(raw) && !/^(?:[<>]=?|≥|≤)?\s*(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(raw||'').normalize('NFKC').trim()))
+          requireForPass(c+'相请填本体绝缘实测值');
+      }
+      if(on('hv') && !(n('u1'+c)>0 && n('leak'+c)!==null && n('leak'+c)>=0))
+        requireForPass(c+'相请补全直流参考电压和泄漏电流实测值');
     }
   }
   for (const c of ABC) {
@@ -562,9 +659,14 @@ function inspect(r) {
         if (lo !== null && hi !== null && lo > hi) emit(key, name + ' 上下限倒置', 'warn');
         else if (lo !== null || hi !== null) limit(key, name, lo, hi, '自定义限值');
       }
-      for (const a of [key, ...rest])
-        if (/^(不合格|未通过|不通过|异常|否|不正常|击穿|不一致)$/.test(v[a]?.trim()))
-          emit(a, name + ' · ' + v[a], 'warn');
+      for (const [i,a] of [key,...rest].entries()){
+        if(!yes(a) || a.startsWith('='))continue;
+        const explicit=/^(不合格|未通过|不通过|异常|否|不正常|击穿|闪络|不一致)$/.test(v[a].trim());
+        const resultField=/结果|结论|是否正常|动作情况|一致性/.test(g.heads[i+1]+' '+name) ||
+          /^(?:result|acOk|coverOk|ok|match)[ABC]$/.test(a);
+        if(explicit || (resultField && outcome(v[a])==='fail'))
+          emit(a, name+' · '+g.heads[i+1]+' · '+v[a], 'warn');
+      }
     }
   if (on('meterLog')) {
     for (const [name, , , value, , , state] of rows.find(g => g.id === 'meterLog').rows) {
@@ -639,30 +741,28 @@ function inspect(r) {
       return filled(value) && !(numeric(value)>0);
     }))issue(key,labels[key]+'应为正数。','warn');
   }
-  for (const t of r.tools)
-    if (t.due && v.date && t.due < v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');
+  for (const t of r.tools.filter(t=>Object.values(t).some(filled))){
+    if(!recorded(t.tool)||!recorded(t.number))requireForPass('补全试验仪器名称和编号');
+    if(!validDay(t.due))requireForPass('填写有效的仪器有效期');
+    else if (validDay(v.date) && t.due<v.date) emit('due', (t.tool || '试验设备') + ' 已超过有效期', 'warn');
+  }
   if(outOfScope) voltageNotes.length=1;
   return { calc, items, byKey, issues, required, requirements, voltageNotes, warnings: items.filter((o) => o.level === 'warn') };
 }
 
 function passBlockers(r, result=inspect(r)) {
   const v=r.v, missing=[...result.required];
-  if (!v.unit?.trim() || !v.location?.trim() || !v.tester?.trim() || !v.date)
-    missing.push('补全场站、安装部位、试验日期和试验人员');
-  if (specialist[r.type] && !v.basis?.trim()) missing.push('填写专项试验依据');
-  const groups=active(r);
-  if (!groups.length || groups.some(g=>!g.rows.some(row=>row.slice(1).some(key=>
-    !key.startsWith('=') && (g.id!=='dc'||key.startsWith('Rd_')) && filled(v[key]) && v[key].trim()!=='/'))))
-    missing.push('填写或取消空白项目');
+  if (![v.unit,v.location,v.tester].every(recorded))
+    missing.push('补全场站、安装部位和试验人员');
+  for(const [,message] of signatureChecks(v))missing.push(message);
+  if (specialist[r.type] && !recorded(v.basis)) missing.push('填写专项试验依据');
+  const projects=active(r);
+  if (r.on.some(id=>!projects.some(g=>g.id===id)))missing.push('核对无法识别的项目');
+  if (!projects.length || projects.some(g=>!hasTestData(g,v)))missing.push('填写实测数据或取消空白项目');
+  if (projects.some(g=>['ac','ir','hv','ratio','dc','oilBreak'].includes(g.id)) &&
+      !r.tools.some(t=>Object.values(t).some(filled)))missing.push('填写试验仪器及有效期');
   if (result.warnings.length) missing.push('有异常读数，请先处理');
-  if (result.items.some(i=>i.level==='review')) {
-    if (!v.reviewReason?.trim() || v.reviewReason.trim()==='/') missing.push('填写复核依据与处理意见');
-    if (!v.review?.trim() || v.review.trim()==='/') missing.push('填写审核人员');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.reviewDate||'') ||
-        !Number.isFinite(Date.parse(v.reviewDate)) ||
-        new Date(v.reviewDate).toISOString().slice(0,10)!==v.reviewDate)
-      missing.push('填写有效审核日期');
-    else if (v.date && v.reviewDate<v.date) missing.push('审核日期不能早于试验日期');
-  }
+  if (result.items.some(i=>i.level==='review') && !recorded(v.reviewReason))
+    missing.push('填写复核依据与处理意见');
   return missing;
 }

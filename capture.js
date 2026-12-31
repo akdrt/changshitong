@@ -608,6 +608,7 @@ function keypad(groupIndex, startRow, period=null, planned=null) {
   if (startRow < 0) return;
   const route=period===null?null:fieldPoints(group,period).filter(([i,j])=>{
     const row=group.rows[i], k=row[j];
+    if(target.type==='moa' && ['ir','hv'].includes(group.id) && !moaScope(target.v).includes(k.slice(-1)))return false;
     if(group.id==='ratio' && (filled(target.v[row[2]]) || filled(target.v[row[3]])))return false;
     return (!planned||planned.has(k)) && !filled(target.v[k]);
   });

@@ -106,6 +106,9 @@ with sync_playwright() as p:
  field('oilStage').select_option('变压器运行油')
  field('oilElectrode').select_option('GB/T 507 平板电极')
  ev('goto(3)')
+ assert blocked()
+ field('review').fill('模拟审核')
+ field('reviewDate').fill('2026-04-21')
  assert not blocked()
  ev("""db.records.reverse();db.meta={title:'电气设备试验记录示例',number:'DEMO-2.9',date:'2026-04-21',
    org:'功能演示 · 全部为测试记录',summary:'整机时间、端子顺序、仪表示值与油样条件专项演示，未经签审，严禁用于现场验收。'};save();page()""")

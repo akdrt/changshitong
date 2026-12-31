@@ -199,6 +199,7 @@ function measurementPlan(r,g) {
   const v=r.v, tasks=[];
   const present=k=>filled(v[k]) && v[k].trim()!=='/';
   function add(row,j,done=present(row[j])){
+    if(r.type==='moa' && ['ir','hv'].includes(g.id) && !moaScope(v).includes(row[j].slice(-1)))return;
     tasks.push({key:row[j],label:row[0]+' · '+g.heads[j],done});
   }
   const columns=(row,pattern)=>row.slice(1).forEach((k,i)=>{
@@ -333,7 +334,12 @@ function reportChecks(r, result=inspect(r)){
     const idx=r.tools.indexOf(t);
     for(const key of ['tool','number','due'])if(!filled(t[key]))
       add('缺少数据','仪器 '+(idx+1)+' · '+formLabels[key],2,key,'tool'+idx);
-    if(t.due && t.due<v.date)add('超限或异常',(t.tool||'仪器')+' 已超过有效期',2,'due','tool'+idx);
+    if(t.due && !validDay(t.due))add('超限或异常','仪器 '+(idx+1)+' · 有效日期无效',2,'due','tool'+idx);
+    else if(t.due && t.due<v.date)add('超限或异常',(t.tool||'仪器')+' 已超过有效期',2,'due','tool'+idx);
+  }
+  if(r.type==='cable' && r.on.includes('ac')){
+    if(!choices.insType.includes(v.insType))add('缺少数据',labels.insType,1,'insType');
+    if(!recorded(v.rating))add('缺少数据',labels.rating,1,'rating');
   }
   if(specialist[r.type]&&!filled(v.basis))add('缺少判据','专项试验依据',0,'basis');
   if (['ct','pt'].includes(r.type) && r.on.includes('ratio'))
@@ -357,7 +363,8 @@ function reportChecks(r, result=inspect(r)){
     add(item.level==='warn'?'超限或异常':/未匹配|缺少.*(限|依据|判据)/.test(item.text)?'缺少判据':'人工复核',item.text,tab,item.key,index);
   }
   if(v.verdict==='待复核'||!v.verdict)add('人工复核','试验结论待确认',3,'verdict');
-  if(!filled(v.review)||!filled(v.reviewDate))add('人工复核','审核人员及日期',3,filled(v.review)?'reviewDate':'review');
+  for(const [key,message] of signatureChecks(v))
+    add('人工复核',message,key==='date'?0:3,key);
   if(v.layout==='长兴原版'&&fixedReason(r))add('超限或异常','版式不适用 · '+fixedReason(r),3,'layout');
   return rows;
 }

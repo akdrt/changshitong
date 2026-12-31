@@ -42,6 +42,7 @@ const choices = {
   connection: ['Dy11', 'Dyn11', 'Dyn11yn11', 'Dyn11n11', 'Yyn0', 'YNd11', 'YNyn0d11', 'Yd11', 'Dd0', '其他'],
   cooltype: ['干式', '油浸式', 'SF₆', '其他'],
   metal: ['铜', '铝'],
+  moaPhases: ['ABC','A','B','C','AB','BC','AC'],
   moatype: ['无串联间隙', '线路带串联间隙', 'GIS 用', '其他'],
   insType: ['橡塑','挤包橡塑', '纸绝缘', '充油', '其他'],
   verdict: ['待复核', '合格', '不合格', '需进一步检查'],
@@ -76,6 +77,7 @@ const labels = {
   tempP: '上次参考温度 (℃)',
   taps: '调压范围',
   moatype: '结构类型',
+  moaPhases: '本体绝缘及直高发试验相别',
   uc: '持续运行电压 (kV)',
   in: '标称放电电流 (kA)',
   system: '系统电压等级 (kV)',
@@ -251,6 +253,7 @@ function plate(r) {
     keys.push('oilStage');
     if (r.on.includes('oilBreak')) keys.push('oilElectrode');
   }
+  if(r.type==='moa' && r.on.some(id=>['ir','hv'].includes(id)))keys.push('moaPhases');
   if (r.type === 'tr' && r.v.connection === '其他') keys.push('customGroup', 'windings');
   if (['ct','pt','tr','iso'].includes(r.type)) keys.push('secondaryMegger','secondaryRange');
   return sharedFields(r,[...keys, 'megger', ...(hasIRFields(r)?['irRange']:[]), 'plateNote']).filter(
@@ -851,6 +854,9 @@ function hasRow(v, row) {
   return row.slice(1).some((k) => !k.startsWith('=') && filled(v[k]));
 }
 
+function moaScope(v) {
+  return choices.moaPhases.includes(v.moaPhases)?v.moaPhases:'ABC';
+}
 // Reference fields by themselves are not evidence of a performed test.
 function hasTestData(g,v) {
   return g.rows.some(row=>hasTestReading(g,row,v));
@@ -858,9 +864,41 @@ function hasTestData(g,v) {
 function hasTestReading(g,row,v) {
   return row.slice(1).some((key,j)=>{
     if (key.startsWith('=') || !filled(v[key]) || v[key].trim()==='/') return false;
+    if (g.id==='ir') return /^(body|base)[ABC]$/.test(key);
+    if (g.id==='loop') return /^loop[ABC]$/.test(key);
     if (g.id==='dc') return key.startsWith('Rd_');
     if (g.id==='hv') return /^(u1|leak|u3)[ABC]$/.test(key);
     if (g.id==='sectionU') return j===1 || j===4;
+    if (/出厂|厂家|初值|上次|下限|上限|额定变比|备注/.test(g.heads[j+1]))return false;
+    if (g.heads.slice(1).every(h=>/^[ABC]相$/.test(h)) &&
+        /出厂|厂家|初值|上次|下限|上限/.test(row[0]))return false;
     return true;
   });
+}
+
+// Structural edits must not silently remove measured cells or reassign an
+// indexed value to a different transformer tap. Check unselected groups too.
+function structuralConflict(r,patch) {
+  const keys=r.type==='tr'?['connection','windings','tap']:['ct','pt'].includes(r.type)?['count']:[];
+  if(!keys.some(k=>Object.hasOwn(patch,k) && patch[k]!==r.v[k]))return '';
+  const next={...r,v:{...r.v,...patch}};
+  if('tap' in patch)delete next.v.dcTap;
+  const destinations=new Map();
+  for(const g of groups(next))for(const row of g.rows)
+    for(const key of row.slice(1))destinations.set(key,row[0]);
+  for(const g of groups(r))for(const row of g.rows)for(const key of row.slice(1)){
+    if(key.startsWith('=') || !filled(r.v[key]) || r.v[key].trim()==='/')continue;
+    if(!destinations.has(key) || (r.type==='tr' && destinations.get(key)!==row[0]))
+      return g.title+' · '+row[0]+' 已有数据。请先核对原记录，或另建试验。';
+  }
+  return '';
+}
+// Old backups may already contain values left out of the current layout.
+function unmappedReadings(r) {
+  if(!['ct','pt','tr'].includes(r.type))return [];
+  const known=new Set(groups(r).flatMap(g=>g.rows.flatMap(row=>row.slice(1))));
+  const pattern=r.type==='tr'?/^(?:Rd_|trRatio\d+_|withstand\d+_|absorb\d+_)/:
+    /^(?:w\d+(?:[ABC][01]|[uft])$|(?:in|out|actual|res|pol|excite)\d+_\d+$)/;
+  return Object.keys(r.v).filter(key=>pattern.test(key) && !known.has(key) &&
+    filled(r.v[key]) && r.v[key].trim()!=='/');
 }

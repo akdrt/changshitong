@@ -116,7 +116,7 @@ function page(which = 'home') {
     '<nav>' +
     navs.map(([id, title, s]) => btn(title, `page('${id}')`, id === which ? 'sel' : '', s)).join('') +
     '</nav>';
-  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.1 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
+  dom.innerHTML = `<aside class="side">${brand}${nav}<small>离线版 3.0.2 · 数据保存在本机</small></aside><div class="outer"><main><div class="bar phone">${brand}${btn('备份与恢复', 'backup()', 'icon', 'save')}</div>${storageError ? '<div class="notice">存储不可用。请在离开前导出备份。</div>' : ''}<div id="content"></div></main></div><div class="foot phone">${nav}</div>`;
   ({ home, assets:assetPage, reports, library })[view]();
   window.scrollTo(0, 0);
 }
@@ -314,7 +314,7 @@ function copyTrial(r,same) {
     'count',
     ...range(5).flatMap((i) => ['term', 'ratio', 'va', 'class'].map((p) => p + i)),
   ])
-    if (r.v[k] && ![...meterFields,'serial', 'tempR', 'tempP', 'irRange','oilStage','oilElectrode','absTemp','lossTemp','lossVoltage'].includes(k)) {
+    if (r.v[k] && ![...meterFields,'moaPhases','serial', 'tempR', 'tempP', 'irRange','oilStage','oilElectrode','absTemp','lossTemp','lossVoltage'].includes(k)) {
       a.v[k] = r.v[k];
       if(isPreset(r.v,k)) a.v['preset_'+k]=r.v[k];
     }
@@ -440,7 +440,7 @@ function input(k, obj = cur.v, label = labels[k], bind = 'v', wide = false, plac
   const v = esc(terminal ? placeholder : obj[k]),
     attrs = `data-key="${esc(k)}" data-bind="${bind}"`;
   const control = choices[k]
-    ? `<select ${attrs}>${['nature', 'layout', 'count', 'verdict'].includes(k) ? '' : '<option value="">请选择</option>'}${choices[k].map((s) => `<option value="${esc(s)}" ${s === obj[k] ? 'selected' : ''}>${s}</option>`).join('')}</select>`
+    ? `<select ${attrs}>${['nature', 'layout', 'count', 'verdict','moaPhases'].includes(k) ? '' : '<option value="">请选择</option>'}${choices[k].map((s) => `<option value="${esc(s)}" ${s === obj[k] ? 'selected' : ''}>${s}</option>`).join('')}</select>`
     : ['note', 'summary', 'plateNote', 'reviewReason'].includes(k)
       ? `<textarea ${attrs} rows="2" maxlength="480">${v}</textarea>`
       : `<input ${attrs} type="${['date', 'reviewDate', 'due', 'last'].includes(k) ? 'date' : 'text'}" maxlength="120" value="${v}" placeholder="${esc(placeholder)}">`;
@@ -509,7 +509,7 @@ function reference() {
 }
 function trialConditions(r) {
   const keys=plate(r);
-  return ['megger','irRange','secondaryMegger','secondaryRange','tempR','tempP','tempF','absTemp',
+  return ['moaPhases','megger','irRange','secondaryMegger','secondaryRange','tempR','tempP','tempF','absTemp',
     'lossTemp','lossVoltage','oilStage','oilElectrode','oilTemp','gasTemp'].filter(k=>keys.includes(k));
 }
 function conditionInputs(r,keys,bind='v') {
@@ -524,7 +524,7 @@ function editConditions() {
     let changed=false;
     for(const k of keys){
       const value=$('#modal [data-key="'+k+'"]').value.trim();
-      if(value===(cur.v[k]||''))continue;
+      if(value===(k==='moaPhases'?moaScope(cur.v):cur.v[k]||''))continue;
       cur.v[k]=value;
       delete cur.v['preset_'+k];
       changed=true;
@@ -681,6 +681,10 @@ function usePlateRatios() {
   all('#stage details').forEach((el,i)=>el.open=opened[i]);
 }
 function projectOptions(g) {
+  if(g.id==='ac' && cur.type==='cable')
+    return '<p class="levelNote">逐相填写结果。合格时填“通过”，其他情况如实记录，说明写入备注。</p>';
+  if(cur.type==='moa' && ['ir','hv'].includes(g.id) && moaScope(cur.v)!=='ABC')
+    return '<p class="levelNote">本次试验相别 · '+moaScope(cur.v)+'　可在试验条件修改</p>';
   if (g.id==='ratio') {
     const legacy=g.rows.some(row=>filled(cur.v[row[1].slice(1)]));
     return '<p class="levelNote">直接填仪器显示的变比，或填两侧实测值，自动计算一次 ÷ 二次。</p>'+
@@ -735,7 +739,7 @@ function measurementFields(g, row, refs) {
         ct?'一次电流 (A)':'一次电压 (V)',ct?'二次电流 (A)':'二次电压 (V)','实测变比'][j];
     }
     return `<label data-field="${kind}">${fieldCaption(caption)}<input data-bind="v" data-key="${esc(key)}"
-      aria-label="${esc(row[0]+' '+(g.id==='ratio'?caption:g.heads[j]))}" ${isIRCell(g,row,j)?'list="meterSymbols"':''}
+      aria-label="${esc(row[0]+' '+(g.id==='ratio'?caption:g.heads[j]))}" ${isIRCell(g,row,j)?'list="meterSymbols"':g.id==='ac' && /^result[ABC]$/.test(key)?'list="acResults"':''}
       maxlength="80" ${auto ? 'readonly placeholder="自动"' : ''} value="${esc(cur.v[key])}"></label>`;
   }
   const columns = row.slice(1).map((_,i)=>i+1);
@@ -754,6 +758,7 @@ function tests() {
   return (
     `<div class="spread testBar"><h2>已选 ${gs.length} 项</h2><div class="actions">${btn('填写说明','entryHelp()')}${btn('选择项目', 'chooseTests()', 'tint', 'plus')}</div></div>` +
     voltageSummary(cur) + comparisonOptions(referenceKinds(cur)) +
+    (cur.type==='cable' && cur.on.includes('ac')?'<datalist id="acResults"><option>通过</option><option>未通过</option><option>未试验</option><option>待复核</option></datalist>':'')+
     (hasIRFields(cur)?'<datalist id="meterSymbols"><option value="∞"></option><option value="OL"></option><option value="超量程"></option></datalist>':'') +
     gs.map((g,i) => `<details ${i === 0 ? 'open' : ''}><summary><span class="grow">${g.id === 'w' && cur.type!=='box' ? '绕组绝缘电阻与交流耐压' : esc(g.title)}</span><small id="status${g.id}"></small></summary>
  ${projectOptions(g)}${g.hint && !['w','dc'].includes(g.id) ? `<p class="levelNote">${esc(g.hint)}</p>` : ''}${!g.rows.length ? btn('请先补全铭牌', 'goto(1)') : `<div class="actions fieldActions">${fieldButtons(g,i)}${btn('批量录入', 'batchEntry('+i+')', 'tint')}${btn('导入数据', 'importReadings('+i+')', '')}</div>`}
@@ -854,7 +859,7 @@ function refresh() {
     const status=$('#passStatus'), verdict=$('[data-key="verdict"]');
     verdict.querySelector('option[value="合格"]').disabled=blocked.length>0;
     status.hidden=!blocked.length;
-    status.textContent=blocked.length?'选择合格前，请'+blocked.join('、')+'。':'';
+    status.textContent=blocked.length?(cur.v.verdict==='合格'?'原合格结论需重新审核。':'暂不能选合格。')+blocked.join('。')+'。':'';
     const reason = fixedReason(cur);
     $('#mode').textContent = reason
       ? '金华组合版 · ' + reason
@@ -992,6 +997,14 @@ dom.addEventListener('input', (e) => {
     b = el.dataset.bind;
   if (!k || !b) return;
   const dest = b === 'meta' ? db.meta : b === 'v' ? cur.v : cur.tools[+b.slice(4)];
+  if(b==='v' && ['count','tap','connection','windings'].includes(k)){
+    const conflict=structuralConflict(cur,{[k]:el.value});
+    if(conflict){
+      el.value=dest[k]||'';
+      toast(conflict);
+      return;
+    }
+  }
   if (b==='v' && k==='nature' && cur.type==='moa' && dest.nature!==el.value) {
     // Only a new blank form can change type in place on its first screen.
     if (cur!==newMoa || filled(dest.basis) || filled(dest.last) || filled(dest.cycle) ||
@@ -1046,7 +1059,7 @@ dom.addEventListener('input', (e) => {
       autoTool.delete(dest);
     } else autoTool.set(dest,carried.filter(key=>key!==k));
   }
-  if(k==='tap')delete dest.dcTap;
+  if(b==='v' && k==='tap' && el.value!==dest.tap)delete dest.dcTap;
   dest[k] = el.value;
   if (b !== 'meta' && !['verdict','review','reviewDate','reviewReason','note','layout'].includes(k)) invalidate(['model','maker','due','spec'].includes(k));
   if (b==='v' && dest.verdict==='合格' && ['review','reviewDate','reviewReason','verdict'].includes(k) && passBlockers(cur).length) {
@@ -1184,7 +1197,7 @@ function library() {
  ${backupDue()?'<p class="notice">建议每周备份，换机或卸载前请先导出。</p>':''}
  <div class="actions">${btn('备份与恢复', 'backup()', 'tint', 'save')}${btn('最近删除 ('+deletedTrials.length+')','showTrash()')}</div>
  <small>${lastBackup?'上次确认备份 '+esc(lastBackup):'尚未确认备份'}</small>${btn('已核实备份文件','confirmBackup()')}`)}
- <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.1 · 离线版</p>`;
+ <details><summary>模板与适用条件</summary><p>49 类设备和专项记录。测点、档位和次数请按试验方案核实。其他标准可在基本信息中补充。</p></details> <p>场试通 3.0.2 · 离线版</p>`;
 }
 function backup() {
   pop(
@@ -1285,6 +1298,10 @@ function validSet(ids, exporting) {
     }
     if (r.v.layout === '长兴原版' && fixedReason(r)) {
       alert('无法按长兴原版导出：' + fixedReason(r) + '。请调整数据或选择自动选版。');
+      return;
+    }
+    if(filled(r.v.verdict) && !choices.verdict.includes(r.v.verdict)){
+      alert('试验结论无效，请在核查导出页重新选择。');
       return;
     }
     if (r.v.verdict==='合格') {
@@ -1462,6 +1479,7 @@ function pickPhoto(camera) {
   );
 }
 function applyScan() {
+  const patch={};
   for (const el of all('[data-scan]'))
     if (el.value.trim()) {
       let key = el.dataset.scan,
@@ -1469,9 +1487,14 @@ function applyScan() {
       if (phase && key === 'serial') key = 'no' + phase;
       if (phase && key === 'made' && cur.type !== 'ct') key = 'made' + phase;
       if (phase && key === 'model' && cur.type === 'moa') key = 'mod' + phase;
-      delete cur.v['preset_'+key];
-      cur.v[key] = el.value.trim();
+      patch[key]=el.value.trim();
     }
+  const conflict=structuralConflict(cur,patch);
+  if(conflict)return alert(conflict);
+  for(const [key,value] of Object.entries(patch)){
+    delete cur.v['preset_'+key];
+    cur.v[key]=value;
+  }
   invalidate();
   save();
   modal.close();
@@ -1511,6 +1534,7 @@ function rawCSV(rs) {
     function row(...cells) {
       table.push([v.unit, v.location, kinds[r.type], v.code, voltageNumber(v.system)??'', v.date, reportBasis(r), v.tester, ...cells]);
     }
+    for(const key of unmappedReadings(r))row('未对应当前铭牌','待核对',key,v[key]);
     if(r.projectStaff)for(const g of active(r))
       if(r.projectStaff[g.id])row('合并时的项目分工',g.title,'试验人员',r.projectStaff[g.id]);
     if(r.projectConditions)for(const g of active(r))
@@ -1547,7 +1571,8 @@ function rawCSV(rs) {
     toolsUsed(r).forEach((t, i) =>
       Object.entries(t).forEach(([key, val]) => row('试验设备', i + 1, labels[key], val)),
     );
-    for (const key of ['note', 'verdict', 'review', 'reviewDate', ...(v.reviewReason?['reviewReason']:[])]) row('试验结论', '', labels[key], v[key]);
+    for (const key of ['note', 'verdict', 'review', 'reviewDate', ...(v.reviewReason?['reviewReason']:[])])
+      row('试验结论', '', labels[key],key==='verdict' && v.verdict==='合格' && passBlockers(r).length?'待复核':v[key]);
   }
   const quote = (x) => {
     let s = String(x ?? '');

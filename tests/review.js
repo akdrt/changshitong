@@ -3,7 +3,7 @@ const code=['checks','catalog','templates','rules','report'].map(k=>fs.readFileS
 vm.runInNewContext(code+'\n('+run.toString()+')()', {assert,console});
 function run(){
   function record(type,ids,v) {
-    return {type,on:ids.split(' '),tools:[],extra:[],v:{unit:'站',location:'部位',tester:'测试',date:'2026-04-20',
+    return {type,on:ids.split(' '),tools:[{tool:'模拟仪器',number:'T1',due:'2027-01-01'}],extra:[],v:{unit:'站',location:'部位',tester:'测试',date:'2026-04-20',
       nature:'预防性试验',...v}};
   }
   for(const type of ['box','vcb','sf','load','iso','gis','rmu']){
@@ -41,7 +41,7 @@ function run(){
     assert.deepEqual(active(tr)[0].rows,initial);
   }
   const signed={review:'审核',reviewDate:'2026-04-22',reviewReason:'已核对仪器量程及接线'};
-  const r=record('moa','ir',{...signed,system:'10',nature:'交接试验',bodyA:'∞',megger:'2500'});
+  const r=record('moa','ir',{...signed,system:'10',nature:'交接试验',moaPhases:'A',bodyA:'∞',megger:'2500'});
   assert(passBlockers(r).length>0);
   r.v.irRange='10000';
   assert.equal(passBlockers(r).length,0);
