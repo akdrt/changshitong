@@ -42,6 +42,7 @@ const choices = {
   connection: ['Dy11', 'Dyn11', 'Dyn11yn11', 'Dyn11n11', 'Yyn0', 'YNd11', 'YNyn0d11', 'Yd11', 'Dd0', '其他'],
   cooltype: ['干式', '油浸式', 'SF₆', '其他'],
   metal: ['铜', '铝'],
+  ctptPhases: ['ABC','AC','AB','BC','A','B','C'],
   moaPhases: ['ABC','A','B','C','AB','BC','AC'],
   moatype: ['无串联间隙', '线路带串联间隙', 'GIS 用', '其他'],
   insType: ['橡塑','挤包橡塑', '纸绝缘', '充油', '其他'],
@@ -77,7 +78,8 @@ const labels = {
   tempP: '上次参考温度 (℃)',
   taps: '调压范围',
   moatype: '结构类型',
-  moaPhases: '本体绝缘及直高发试验相别',
+  ctptPhases: '互感器试验相别',
+  moaPhases: '绝缘、直高发及计数器试验相别',
   uc: '持续运行电压 (kV)',
   in: '标称放电电流 (kA)',
   system: '系统电压等级 (kV)',
@@ -253,7 +255,8 @@ function plate(r) {
     keys.push('oilStage');
     if (r.on.includes('oilBreak')) keys.push('oilElectrode');
   }
-  if(r.type==='moa' && r.on.some(id=>['ir','hv'].includes(id)))keys.push('moaPhases');
+  if(['ct','pt'].includes(r.type))keys.push('ctptPhases');
+  if(r.type==='moa' && r.on.some(id=>moaPhaseGroups.includes(id)))keys.push('moaPhases');
   if (r.type === 'tr' && r.v.connection === '其他') keys.push('customGroup', 'windings');
   if (['ct','pt','tr','iso'].includes(r.type)) keys.push('secondaryMegger','secondaryRange');
   return sharedFields(r,[...keys, 'megger', ...(hasIRFields(r)?['irRange']:[]), 'plateNote']).filter(
@@ -322,6 +325,16 @@ function meterKey(r,group,key,range=false) {
   const separate=secondary && filled(conditionValue(r,group,'secondaryMegger'));
   if(range && secondary && (separate || filled(conditionValue(r,group,'secondaryRange'))))return 'secondaryRange';
   return separate?'secondaryMegger':range?'irRange':'megger';
+}
+// On screen and in print, place the appended CT reading before Hz and min.
+function windingColumns(g,indices){
+  if(g.id!=='w' || !g.heads.at(-1).startsWith('实测耐压'))return indices;
+  const measured=g.heads.length-1;
+  if(!indices.includes(measured))return indices;
+  const cols=indices.filter(i=>i!==measured);
+  const first=cols.findIndex(i=>i>0 && !g.heads[i].startsWith('出厂'));
+  cols.splice(first<0?cols.length:first,0,measured);
+  return cols;
 }
 function isIRCell(g,row,i) {
   return i>0 && !row[i].startsWith('=') && /MΩ(?!\s*\/)/.test(g.heads[i]+' '+row[0]);
@@ -425,10 +438,12 @@ function groups(r) {
         '频率 (Hz)',
         '时间 (min)',
         ...phases.flatMap((c) => [c + '前 (MΩ)', c + '后 (MΩ)']),
+        // Keep legacy batch-entry and import column indices stable.
+        ...(ct?['实测耐压 (kV)']:[]),
       ],
       positions.map((p, i) => [
         p,
-        ...['u', 'f', 't', 'A0', 'A1', 'B0', 'B1', 'C0', 'C1'].map((a) => 'w' + i + a),
+        ...['u', 'f', 't', 'A0', 'A1', 'B0', 'B1', 'C0', 'C1', ...(ct?['testU']:[])].map((a) => 'w' + i + a),
       ]),
       '前、后分别填写耐压前后绝缘电阻，允许输入 >10000 等仪表示值。',
     );
@@ -766,6 +781,12 @@ function groups(r) {
   if (!specialist[k]) extensionGroups(r, out);
   list('visual', '外观与红外测温', ['外观、接线与接地', '红外测温及异常点', '附件及标识']);
   r.extra.forEach((x, i) => grid('extra' + i, x.title, '测点|实测值|单位|下限|上限|依据 / 备注', x.points));
+  // Carry the scope with the group. Do not renumber or hide existing readings.
+  if(k==='ct'||k==='pt'){
+    for(const g of out)g.phaseScope=ctptScope(v);
+  }else if(k==='moa'){
+    for(const g of out)if(moaPhaseGroups.includes(g.id))g.phaseScope=moaScope(v);
+  }
   return out;
 }
 // Row and column indices include the label column. Never infer a reference
@@ -854,6 +875,18 @@ function hasRow(v, row) {
   return row.slice(1).some((k) => !k.startsWith('=') && filled(v[k]));
 }
 
+const moaPhaseGroups=['ir','hv','counter'];
+function ctptScope(v) {
+  return choices.ctptPhases.includes(v.ctptPhases)?v.ctptPhases:'ABC';
+}
+function excludedPhase(g,row,j) {
+  if(!g.phaseScope || g.phaseScope==='ABC')return '';
+  let phase;
+  if(['ratio','gas','ctStep'].includes(g.id))phase=row[0][0];
+  else if(g.id==='knee')phase=row[0].slice(-1);
+  else phase=/^([ABC])相/.exec(g.heads[j])?.[1];
+  return phase && !g.phaseScope.includes(phase)?phase:'';
+}
 function moaScope(v) {
   return choices.moaPhases.includes(v.moaPhases)?v.moaPhases:'ABC';
 }
@@ -883,12 +916,19 @@ function structuralConflict(r,patch) {
   if(!keys.some(k=>Object.hasOwn(patch,k) && patch[k]!==r.v[k]))return '';
   const next={...r,v:{...r.v,...patch}};
   if('tap' in patch)delete next.v.dcTap;
+  // Appending an identical low-voltage winding only adds the Ⅰ suffix to
+  // existing low-side rows. Never allow a change of side, tap or test circuit.
+  const oldSides=parts(r.v), newSides=parts(next.v);
+  const twin='windings' in patch && oldSides.length===2 && newSides.length===3 &&
+    oldSides.every((p,i)=>p.code===newSides[i].code) && newSides[1].code===newSides[2].code;
   const destinations=new Map();
   for(const g of groups(next))for(const row of g.rows)
     for(const key of row.slice(1))destinations.set(key,row[0]);
   for(const g of groups(r))for(const row of g.rows)for(const key of row.slice(1)){
     if(key.startsWith('=') || !filled(r.v[key]) || r.v[key].trim()==='/')continue;
-    if(!destinations.has(key) || (r.type==='tr' && destinations.get(key)!==row[0]))
+    const destination=destinations.get(key);
+    if(twin && destination===row[0].replace('低压侧','低压侧Ⅰ'))continue;
+    if(!destinations.has(key) || (r.type==='tr' && destination!==row[0]))
       return g.title+' · '+row[0]+' 已有数据。请先核对原记录，或另建试验。';
   }
   return '';
@@ -898,7 +938,7 @@ function unmappedReadings(r) {
   if(!['ct','pt','tr'].includes(r.type))return [];
   const known=new Set(groups(r).flatMap(g=>g.rows.flatMap(row=>row.slice(1))));
   const pattern=r.type==='tr'?/^(?:Rd_|trRatio\d+_|withstand\d+_|absorb\d+_)/:
-    /^(?:w\d+(?:[ABC][01]|[uft])$|(?:in|out|actual|res|pol|excite)\d+_\d+$)/;
+    /^(?:w\d+(?:[ABC][01]|testU|[uft])$|(?:in|out|actual|res|pol|excite)\d+_\d+$)/;
   return Object.keys(r.v).filter(key=>pattern.test(key) && !known.has(key) &&
     filled(r.v[key]) && r.v[key].trim()!=='/');
 }

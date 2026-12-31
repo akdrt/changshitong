@@ -3,13 +3,15 @@
 const normalizeAsset = x => String(x||'').normalize('NFKC').trim().toUpperCase();
 const usableTag = x => /[A-Z0-9]/.test(normalizeAsset(x)) && !/^(0+|N\/?A|NONE|UNKNOWN|NULL|TBD)$/.test(normalizeAsset(x));
 function hardwareNumbers(r) {
-  return (phasesPlate(r).length ? ABC.map(c=>r.v['no'+c]) : [r.v.serial]).map(normalizeAsset);
+  if(!phasesPlate(r).length)return [normalizeAsset(r.v.serial)];
+  const scope=['ct','pt'].includes(r.type)?ctptScope(r.v):'ABC';
+  return [...scope].map(c=>normalizeAsset(r.v['no'+c]));
 }
 function deviceKey(r) {
   const {v,type}=r, numbers=hardwareNumbers(r);
   // Bay names and switch numbers can survive a physical replacement.
   const anchor=filled(v.unit) && numbers.every(usableTag) ? '' : r.assetId||r.id;
-  return JSON.stringify([type,normalizeAsset(v.unit),normalizeAsset(v.code||v.location),numbers,anchor]);
+  return JSON.stringify([type,normalizeAsset(v.unit),normalizeAsset(v.code||v.location),numbers,anchor,...(numbers.length<3 && ['ct','pt'].includes(type)?[ctptScope(v)]:[])]);
 }
 function equipmentIndex() {
   const map=new Map();
@@ -197,9 +199,9 @@ function scheduleTrials(sources) {
 // computed fields and unused sample rows never count as measured points.
 function measurementPlan(r,g) {
   const v=r.v, tasks=[];
-  const present=k=>filled(v[k]) && v[k].trim()!=='/';
+  const present=k=>recorded(v[k]);
   function add(row,j,done=present(row[j])){
-    if(r.type==='moa' && ['ir','hv'].includes(g.id) && !moaScope(v).includes(row[j].slice(-1)))return;
+    if(excludedPhase(g,row,j))return;
     tasks.push({key:row[j],label:row[0]+' · '+g.heads[j],done});
   }
   const columns=(row,pattern)=>row.slice(1).forEach((k,i)=>{
@@ -219,7 +221,7 @@ function measurementPlan(r,g) {
   }else if(g.id==='dc'){
     for(const row of g.rows) columns(row,/^Rd_/);
   }else if(g.id==='w'){
-    const after=g.rows.some(row=>row.some(k=>/^w\d+[ABC]1$/.test(k)&&present(k)));
+    const after=g.rows.some(row=>row.some((k,j)=>/^w\d+[ABC]1$/.test(k)&&!excludedPhase(g,row,j)&&present(k)));
     for(const row of g.rows)columns(row,after?/^w\d+[ABC][01]$/:/^w\d+[ABC]0$/);
   }else if(g.id==='hv' && r.type==='moa'){
     for(const row of g.rows)columns(row,/^(u1|leak)[ABC]$/);
@@ -327,7 +329,7 @@ function reportChecks(r, result=inspect(r)){
   const plateKeys=plate(r);
   for(const k of ['model','maker','serial','kv','connection','kva','moatype','medium','ptMedium'])
     if(plateKeys.includes(k)&&(!filled(v[k])||v[k].trim()==='/'))add('缺少数据','铭牌 · '+labels[k],1,k);
-  if(phasesPlate(r).length)for(const c of ABC)if(!usableTag(v['no'+c]))add('缺少数据',c+' 相出厂编号',1,'no'+c);
+  if(phasesPlate(r).length)for(const c of (r.type==='moa'?moaScope(v):ctptScope(v)))if(!usableTag(v['no'+c]))add('缺少数据',c+' 相出厂编号',1,'no'+c);
   const tools=toolsUsed(r);
   if(!tools.length)add('缺少数据','试验仪器及有效期',2,'tool');
   for(const t of tools){

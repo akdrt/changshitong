@@ -498,7 +498,7 @@ function fieldPoints(g, period='') {
   };
   const select=(row,j)=>{
     const key=row[j], head=g.heads[j];
-    if(!numericTarget(g,row,j))return false;
+    if(!numericTarget(g,row,j)||excludedPhase(g,row,j))return false;
     if(g.id==='ratio')return j===4;
     if(g.id==='w')return /^[ABC]相/.test(head) && head.includes('相'+period);
     if(['withstand','break'].includes(g.id))return head.startsWith('试'+period+' ');
@@ -608,8 +608,7 @@ function keypad(groupIndex, startRow, period=null, planned=null) {
   if (startRow < 0) return;
   const route=period===null?null:fieldPoints(group,period).filter(([i,j])=>{
     const row=group.rows[i], k=row[j];
-    if(target.type==='moa' && ['ir','hv'].includes(group.id) && !moaScope(target.v).includes(k.slice(-1)))return false;
-    if(group.id==='ratio' && (filled(target.v[row[2]]) || filled(target.v[row[3]])))return false;
+    if(group.id==='ratio' && (recorded(target.v[row[2]]) || recorded(target.v[row[3]])))return false;
     return (!planned||planned.has(k)) && !filled(target.v[k]);
   });
   if(route && !route.length)return toast('本组实测格已填完。修改已有值请点对应行的快填。');

@@ -9,6 +9,8 @@ const fieldValue = (v, calc, key) => (key.startsWith('=') ? '' : v[key]) || calc
 function fixedReason(r) {
   const { v, type: k } = r,
     form = forms[k];
+  if(k==='ct' && r.on.includes('w') && Object.keys(v).some(key=>/^w\d+testU$/.test(key)&&recorded(v[key])))
+    return '组合版保留分绕组实测耐压';
   if (r.projectConditions) return '合并项目的试验条件需分项列出';
   if (v.layout === '金华组合版') return '手动选择';
   if (!form) return '按所选设备组合';
@@ -225,11 +227,12 @@ function series(r) {
         .filter((row,i) => row.slice(1).some(filled) || filled(v['term'+(i+1)])),
     );
   }
+  const platePhases=['ct','pt'].includes(k)?[...ctptScope(v)]:ABC;
   add(
     '分相铭牌',
-    ['相别', ...phases],
+    ['相别', ...platePhases.map(c=>c+'相')],
     phasesPlate(r)
-      .map(([a, ...b]) => [a, ...b.map((key) => v[key])])
+      .map(([a, ...b]) => [a, ...platePhases.map(c=>v[b[ABC.indexOf(c)]])])
       .filter((row) => row.slice(1).some(filled)),
   );
   add('试验依据', null, [
@@ -286,6 +289,7 @@ function series(r) {
       continue;
     }
     const included = g.rows
+      .filter(row=>!excludedPhase(g,row,1)||row.slice(1).some(key=>!key.startsWith('=')&&recorded(v[key])))
       .filter((row) => hasRow(v, row) || (g.id !== 'ratio' && row.slice(1).some((key) => key.startsWith('=') && filled(calc[key]))));
     const limits=included.map(row=>requirementText(g,row,v,requirements));
     const data = included.map(([name, ...keys]) => [name, ...keys.map((key) => fieldValue(v, calc, key))]);
@@ -309,7 +313,7 @@ function series(r) {
       }
     };
     if (g.extended || ['w', 'dc', 'withstand', 'core', 'absorb', 'coil', 'z'].includes(g.id) || g.heads.some((_,j)=>j && !data.some(a=>filled(a[j])))) {
-      const cols = g.heads.map((_, i) => i).filter((i) => !i || data.some((a) => filled(a[i])));
+      const cols = windingColumns(g,g.heads.map((_, i) => i).filter((i) => !i || data.some((a) => filled(a[i]))));
       const logWidths = {
         oilBreak: [49,48,48,48,48,48,48,51,79],
         oilLab: [132,70,70,121,74],

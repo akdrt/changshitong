@@ -211,6 +211,8 @@ function combineTrials(records){
   const sources=new Map();
   const toolMap=new Map();
   for(const r of records){
+    if(['ct','pt'].includes(r.type) && ctptScope(first.v)!==ctptScope(r.v))
+      throw Error('互感器试验相别不一致，请核对原始记录');
     if(!usableTag(first.v.code) && JSON.stringify(hardwareNumbers(first))!==JSON.stringify(hardwareNumbers(r)))
       throw Error('请核对各份记录的出厂编号');
     if(r.type!==first.type || same.some(k=>normalizeAsset(r.v[k])!==normalizeAsset(first.v[k])))

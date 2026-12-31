@@ -78,6 +78,8 @@ with sync_playwright() as p:
     ev("""page();create('tr','dc');Object.assign(cur.v,{connection:'Dyn11',tap:'Ⅰ,Ⅱ,Ⅲ'});
       cur.v[active(cur)[0].rows[0][3]]='13.2467';goto(1)""")
     page.locator('[data-key=tap]').fill('Ⅱ,Ⅲ')
+    assert ev("cur.v.tap==='Ⅰ,Ⅱ,Ⅲ' && $('[data-key=tap]').value==='Ⅱ,Ⅲ'")
+    page.locator('[data-key=tap]').blur()
     assert ev("""cur.v.tap==='Ⅰ,Ⅱ,Ⅲ' && $('[data-key=tap]').value===cur.v.tap &&
         rawCSV([cur]).includes('13.2467') && JSON.stringify(series(cur)).includes('13.2467')""")
     ev("""page();create('moa','ir');goto(2);editConditions()""")

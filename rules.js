@@ -31,14 +31,21 @@ function signatureChecks(v) {
 }
 // Positive recognition is intentionally narrow. Do not treat "未发生击穿"
 // as "击穿", or accept a failure simply because it also contains "合格".
+const defectTerm='(?:击穿|闪络|异常|(?:局部)?放电|(?:绝缘)?损坏)';
+const negatedDefects=new RegExp('(?:无|未见|未发生|未出现|未)'+defectTerm+'(?:(?:、|,|和|及|或)'+defectTerm+')*(?:现象)?','g');
 function outcome(value) {
   const text=String(value||'').normalize('NFKC').replace(/\s/g,'').replace(/[。.]+$/,'');
   if(!text || text==='/')return 'missing';
-  if(/^(?:(?:耐压|交流耐压|耐压试验|试验)?(?:合格|通过|正常|成功)|符合要求|无异常|未见异常|OK|PASS)$/i.test(text) ||
-    /^(?:无|未|未见|未发生|未出现)(?:击穿|闪络)(?:(?:、|,|和|及|或)?(?:无|未|未见|未发生|未出现)?(?:击穿|闪络))?(?:现象)?$/.test(text))
-    return 'pass';
-  if(/不合格|未合格|未通过|不通过|不符合|未符合|不满足|未满足|不成功|未成功|不正常|击穿|闪络|失败|异常|不一致|拒动|误动|绝缘损坏|^否$|FAIL/i.test(text))return 'fail';
-  return /未试验|未进行|未做|未测(?:试|量)?$|未完成|待复核|待确认|待测|待试验|未检(?:查|验)?$|未验证|未执行|未开展|未判定|待定/.test(text)?'pending':'unknown';
+  // Mask only explicit negations and lists of bare defects. Check the rest
+  // before accepting any positive clause, e.g. 无击穿，但局部有闪络.
+  const rest=text.replace(negatedDefects,'无缺陷');
+  if(/不合格|未合格|未通过|不通过|不符合|未符合|不满足|未满足|不成功|未成功|不正常|击穿|闪络|失败|异常|放电(?!计数器)|损坏|不一致|拒动|误动|^否$|FAIL/i.test(rest))return 'fail';
+  if(/未试验|未进行|未做|未测(?:试|量)?$|未完成|待复核|待确认|待测|待试验|未检(?:查|验)?$|未验证|未执行|未开展|未判定|待定/.test(rest))return 'pending';
+  const positive=rest.split(/[,、;。及和]+/).every(part=>{
+    const result=part.replace(/^(?:(?:交流|工频|直流)?耐压(?:试验)?|试验|\d+(?:\.\d+)?(?:kV|V|千伏|分钟|分|秒|min|s|h))*:?/i,'');
+    return /^(?:合格|通过|正常|成功|符合要求|(?:无缺陷)+|OK|PASS)$/i.test(result);
+  });
+  return positive?'pass':'unknown';
 }
 // Map only the voltage, frequency and duration belonging to this result.
 // A resistance measurement alone does not imply a withstand test.
@@ -62,8 +69,9 @@ function nominalRatio(value,type) {
   if(!pair)return numeric(text)>0?numeric(text):null;
   const [,a,ua,b,ub]=pair, units=type==='ct'?['A']:['KV','V'];
   if(!(a>0 && b>0) || [ua,ub].some(u=>u&&!units.includes(u)))return null;
+  if(type==='pt' && Boolean(ua)!==Boolean(ub))return null;
   const scale=u=>u==='KV'?1000:1;
-  const ratio=a*scale(ua||ub)/(b*scale(ub||ua));
+  const ratio=a*scale(ua)/(b*scale(ub));
   return Number.isFinite(ratio) && ratio>0?ratio:null;
 }
 function inspect(r) {
@@ -148,8 +156,9 @@ function inspect(r) {
     const ct = k === 'ct',
       sf = ct && v.medium === 'SF₆',
       cast = ct ? v.medium === '浇注式' : v.ptMedium === '电磁式（固态绝缘）';
+    const meterNotices=new Map();
     for (const row of rows.find((g) => g.id === 'w').rows) {
-      for (const key of row.slice(4))
+      for (const key of row.slice(4,10))
         if (yes(key)) {
           let name =
             row[0].split(' 对 ')[0] +
@@ -160,7 +169,11 @@ function inspect(r) {
             ' MΩ';
           const meter=conditionValue(r,'w',meterKey(r,'w',key));
           if(filled(meter) && numeric(meter)!==2500){
-            emit(key,name+'，兆欧表 '+meter+' V，不套用 2500 V 条件下的限值。');
+            const voltage=numeric(meter)??meter;
+            if(!meterNotices.has(voltage)){
+              emit(key,'使用 '+voltage+' V 兆欧表的绕组绝缘读数不套用 2500 V 限值，请人工复核。');
+              meterNotices.set(voltage,byKey[key]);
+            }else if(meterNotices.get(voltage))byKey[key]={...meterNotices.get(voltage),key};
             continue;
           }
           if (gb || cast || sf || (ct && v.medium==='油浸式'))
@@ -265,8 +278,41 @@ function inspect(r) {
     issue(k==='tr'?'tap':'count',msg,'warn');
     requireForPass(msg);
   }
+  // The CT factory voltage is optional reference data. The separate freq
+  // table is per phase and cannot supply a per-winding measured voltage.
+  for(const g of rows){
+    if(g.id!=='w' && !(k==='tr' && g.id==='withstand'))continue;
+    for(const row of g.rows){
+      const inputs=g.id==='withstand'?row.slice(4,7):k==='ct'?[row[10],row[2],row[3]]:row.slice(1,4);
+      if(!inputs.some(yes))continue;
+      const missing=inputs.filter(key=>!(n(key)>0));
+      if(!missing.length)continue;
+      const msg=row[0]+' · '+missing.map(key=>g.heads[row.indexOf(key)]).join('、')+'须填写有效正数';
+      issue(missing[0],msg);
+      requireForPass(msg);
+    }
+  }
+  for(const g of rows){
+    if(!g.phaseScope || g.phaseScope==='ABC')continue;
+    const conflicts=new Set();
+    for(const row of g.rows)for(const [j,key] of row.entries()){
+      if(!j || key.startsWith('=') || !yes(key))continue;
+      const phase=excludedPhase(g,row,j);
+      if(!phase || conflicts.has(phase))continue;
+      if(g.id==='hv' && !/^(u1|leak|u3|ripple)[ABC]$/.test(key))continue;
+      if(g.id==='ir' && !/^(body|base)[ABC]$/.test(key))continue;
+      if(g.id==='loss' && /^(tan0|cap0)/.test(key))continue;
+      conflicts.add(phase);
+      const msg=g.title+' · '+phase+'相已有实测，请核对本次试验相别';
+      issue(key,msg);
+      requireForPass(msg);
+    }
+  }
   if (on('ratio')) {
-    for (const row of rows.find(g=>g.id==='ratio').rows) {
+    let complexRatio=false;
+    const group=rows.find(g=>g.id==='ratio');
+    for (const row of group.rows) {
+      if(excludedPhase(group,row,4))continue;
       const [pos,ref,input,output,actual]=row;
       const plateValue=v[ratioPlateKey(ref)]?.trim(), legacy=v[ref.slice(1)]?.trim();
       calc[ref]=legacy || plateValue || '';
@@ -290,8 +336,11 @@ function inspect(r) {
           (yes(actual) && !(n(actual)>0)))requireForPass('核对变比正数及成对的实测值');
       const ratedRatio=nominalRatio(plateValue||legacy,k);
       if(!ratedRatio){
-        if(recorded(calc[ref]))issue(actual,pos+' 额定变比含多档或复杂单位，请按铭牌人工核对。');
-        else requireForPass('填写对应绕组的额定变比');
+        if(!recorded(calc[ref]))requireForPass('填写对应绕组的额定变比');
+        else if(!complexRatio){
+          issue(actual,'额定变比含单侧单位、多档或复杂写法，请逐绕组对照铭牌人工复核。');
+          complexRatio=true;
+        }
       }else{
         // A factor of two is a transcription check, not an accuracy-class limit.
         for(const [key,value] of [[actual,n(actual)],[input,measured]]){
@@ -483,7 +532,7 @@ function inspect(r) {
           const same=val!==null && allowed.some(a=>Math.abs(a-val)<1e-8);
           const message=c+'相 '+name+' '+(v[p+c]||'未填')+'，表列 '+allowed.join(' 或 ')+' '+unit+' · '+ref;
           if(same)emit(p+c,message,'ok');
-          else if(p==='volt' && !gb && u===10 && U0===8.7 && allowed[0]===14.79 && v[p+c].trim()==='14.8')
+          else if(p==='volt' && !gb && u===10 && U0===8.7 && allowed[0]===14.79 && numberText(v[p+c])==='14.8')
             rounded.push(c);
           else issue(p+c,message+'，核对试验方案。');
         }
@@ -496,12 +545,7 @@ function inspect(r) {
   if(k==='moa' && (on('ir')||on('hv'))){
     const scope=moaScope(v);
     for(const c of ABC){
-      if(!scope.includes(c)){
-        if((on('ir') && ['body','base'].some(p=>yes(p+c))) ||
-           (on('hv') && ['u1','leak','u3','ripple'].some(p=>yes(p+c))))
-          requireForPass(c+'相已有实测，请核对本次试验相别');
-        continue;
-      }
+      if(!scope.includes(c))continue;
       if(on('ir')){
         const raw=v['body'+c];
         if(!meterSymbol(raw) && !meterReading(raw))

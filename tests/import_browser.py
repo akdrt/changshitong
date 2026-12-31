@@ -82,7 +82,8 @@ with sync_playwright() as p:
  saved()
  ev("create('ct','w');cur.v.medium='浇注式';cur.v.megger='2500';goto(2)")
  load(6);submit()
- assert vals(0)[3::2]==['1000','999','>10000'],vals(0)
+ # Legacy imports must leave all other cells, including the new measured voltage, blank.
+ assert vals(0)==['','','','1000','','999','','>10000','',''],vals(0)
  assert ev("inspect(cur).byKey.w0B0.level")=='warn'
  saved()
  ev("create('oilTest','oilBreak');goto(2)")
